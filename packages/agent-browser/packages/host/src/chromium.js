@@ -245,6 +245,19 @@ export class ChromiumProcess {
             { code, signal, stderrTail: this.stderrTail },
           ))
         })
+        // Same shape the macOS helper path publishes via launchSandboxChromium:
+        // `launch.ready.chromiumPid`. Callers (service.verifyFirewallSlot and the
+        // WebTransport E2E evidence) read that path unconditionally, so on a
+        // non-darwin host it was always undefined and the PID of a perfectly
+        // healthy browser looked "not alive". Publish the real spawned PID
+        // instead of leaving the field macOS-only.
+        this.launch = {
+          ready: {
+            chromiumPid: this.child.pid,
+            processGroupId: this.child.pid,
+            chromiumPath: executablePath,
+          },
+        }
       }
 
       const version = await this.cdp.send('Browser.getVersion')
