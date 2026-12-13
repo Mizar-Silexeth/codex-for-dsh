@@ -25,7 +25,14 @@ async function exists(file) {
 async function cachedPlaywrightChromiums() {
   const roots = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
+    // The per-OS default Playwright cache. macOS uses ~/Library/Caches; Linux
+    // and Windows use ~/.cache and %LOCALAPPDATA%. Only the macOS one was
+    // listed, so on a Linux host (or a CI leg with PLAYWRIGHT_BROWSERS_PATH
+    // unset) the default cache was never even opened.
     path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright'),
+    process.env.XDG_CACHE_HOME && path.join(process.env.XDG_CACHE_HOME, 'ms-playwright'),
+    path.join(os.homedir(), '.cache', 'ms-playwright'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'ms-playwright'),
   ].filter(Boolean)
   const candidates = []
   for (const root of roots) {
@@ -39,6 +46,13 @@ async function cachedPlaywrightChromiums() {
       if (!entry.startsWith('chromium-')) continue
       candidates.push(
         path.join(root, entry, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+        // Playwright ships Linux browsers as `chrome-linux64/` (verified against
+        // the real chromium-linux.zip for build v1200: the archive contains
+        // `chrome-linux64/chrome`, not `chrome-linux/chrome`). The old
+        // `chrome-linux` guess never resolved, so on Linux this function always
+        // threw BROWSER_UNAVAILABLE and every "real Chromium" suite silently
+        // self-skipped — a fake green, not an environment absence.
+        path.join(root, entry, 'chrome-linux64', 'chrome'),
         path.join(root, entry, 'chrome-linux', 'chrome'),
         path.join(root, entry, 'chrome-win', 'chrome.exe'),
       )
