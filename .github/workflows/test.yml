@@ -84,6 +84,46 @@ jobs:
       - name: Check artifacts
         run: npm run check --if-present
 
+      # Chromium's own sandbox needs unprivileged user namespaces. Ubuntu 23.10+
+      # ships with AppArmor restricting them
+      # (kernel.apparmor_restrict_unprivileged_userns=1), and Chromium then
+      # aborts at start-up on a stock ubuntu-24.04 image:
+      #
+      #   FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:128
+      #   No usable sandbox! If you are running on Ubuntu 23.10+ or another
+      #   Linux distro that has disabled unprivileged user namespaces with
+      #   AppArmor, see .../apparmor-userns-restrictions.md
+      #
+      # (captured from run 49095095896 after Chromium stderr was wired into the
+      # start-up error). This product deliberately REFUSES `--no-sandbox` —
+      # verifyCommandLine() lists it as a forbidden flag and the LaunchServices
+      # helper exists precisely to keep the sandbox — so passing --no-sandbox to
+      # make CI green would trade the security property for a green check. The
+      # right lever is the RUNNER: restore the kernel/AppArmor capability the
+      # sandbox needs, and if that is not possible, say so loudly instead of
+      # silently weakening the browser. macOS legs skip this step.
+      - name: Ensure Chromium's user-namespace sandbox is available (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          echo "--- before ---"
+          sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo "(sysctl not present)"
+          current=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo "absent")
+          if [ "$current" = "absent" ]; then
+            echo "No AppArmor userns restriction on this image; Chromium's sandbox should work."
+            exit 0
+          fi
+          if [ "$current" = "0" ]; then
+            echo "Unprivileged user namespaces are already unrestricted."
+            exit 0
+          fi
+          # ubuntu-24.04 runners grant passwordless sudo.
+          if sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; then
+            echo "--- after ---"
+            sysctl kernel.apparmor_restrict_unprivileged_userns
+          else
+            echo "::warning::could not relax kernel.apparmor_restrict_unprivileged_userns; Chromium sandbox may fail to start on this leg"
+          fi
+
       # P0-2 ② — cleanup/lifecycle suites print an explicit skip reason when a
       # capability is genuinely absent (no macOS LaunchServices helper, no
       # window-server display for headless reveal, no python3+aioquic for QUIC)
