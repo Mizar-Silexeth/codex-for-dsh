@@ -1,0 +1,24 @@
+{
+  "name": "dsh-browser-installer",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "check": "node --check lib.mjs && node --check native-messaging.mjs && node --check ../release/lib.mjs && node --check ../release/pipeline.mjs && node --check ../release/release.mjs && node --check ../release/test/release.test.mjs",
+    "test": "node --test test/native-messaging.test.mjs"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

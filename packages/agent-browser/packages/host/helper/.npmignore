@@ -1,0 +1,11 @@
+# Reproducible-build hygiene: the built SandboxChromiumHelper.app lives under
+# build/ and is GITIGNORED (see .gitignore) so no binary blob is committed,
+# but npm reads this .npmignore for the subtree INSTEAD of .gitignore — so we
+# explicitly re-include ONLY the built app into the release tarball (needed
+# for firewallMode=required to work out of the box from an installed tgz),
+# while excluding build.sh's transient staging/quarantine dirs.
+!build/
+!build/SandboxChromiumHelper.app/
+!build/SandboxChromiumHelper.app/**
+build/.staging.*/
+build/quarantine/

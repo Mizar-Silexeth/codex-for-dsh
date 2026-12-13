@@ -1,0 +1,33 @@
+# Isolated HTTP/3 / WebTransport fixture dependencies.
+# Install only into a temporary virtualenv:
+#   python3 -m pip install --only-binary=:all: -r requirements-quic.lock.txt
+# Versions are exact; do not add ranges or install into a production profile.
+aioquic==1.9.3
+attrs==26.1.0
+certifi==2026.11.20
+cffi==2.1.1
+cryptography==51.0.1
+pyOpenSSL==26.5.1
+pycparser==3.12
+pylsqpack==1.1.3
+service-identity==26.1.0
+
+# SHA-256 of the macOS arm64 / CPython 3.14 wheels resolved on 2026-12-09:
+# aioquic-1.9.3-cp310-abi3-macosx_11_0_arm64.whl
+#   16f86d1ff644bf5a6363b63200f204f75a37209624d5af281e08c1a1f2d25153
+# pylsqpack-1.1.3-cp310-abi3-macosx_11_0_arm64.whl
+#   b220afff798cf59baf15489a4f1bd8d5f167d0f3224695380b767e8dffe8316b
+# cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl
+#   bd30acaa76c9f3a0037cb2a9250558bf207b98b9fc97dc1322654986f8a789c2
+# cffi-2.1.1-cp314-cp314-macosx_11_0_arm64.whl
+#   661c298b4821edebead0c91edd2b00374d67ad7c5a1f7a91d4442633b79d6a72
+# pyopenssl-26.5.1-py3-none-any.whl
+#   4bac4bdf7c4a8004318afbf6291b0a67da0ac5c83c70a277215cd7a846f5df1c
+# service_identity-26.1.0-py3-none-any.whl
+#   68c32dadbb69135fb951077677e07cd7f6031020f3a8c8f47a28cda8a0742118
+# attrs-26.1.0-py3-none-any.whl
+#   c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+# certifi-2026.11.20-py3-none-any.whl
+#   7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+# pycparser-3.12-py3-none-any.whl
+#   a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e

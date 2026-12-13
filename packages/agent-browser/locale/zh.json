@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "title": "Agent Browser",
+    "description": "在 DSH 浮动窗口中运行真实 Chromium 页面；用户与 Agent 共用同一实时页面，不抢系统屏幕焦点。",
+    "detail": "docs/DETAIL.md"
+  },
+  "ui": {
+    "open": "打开 Agent Browser",
+    "close": "关闭",
+    "minimize": "最小化",
+    "reload": "刷新",
+    "back": "后退",
+    "forward": "前进",
+    "address": "输入 HTTP(S) 地址",
+    "go": "前往",
+    "status": "浏览器状态",
+    "connecting": "正在连接内嵌浏览器…",
+    "ready": "就绪",
+    "offline": "内嵌浏览器当前离线。",
+    "approval": "等待批准…",
+    "error": "浏览器错误"
+  }
+}

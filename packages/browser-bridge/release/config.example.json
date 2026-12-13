@@ -1,0 +1,6 @@
+{
+  "teamId": "REPLACE_WITH_10_CHARACTER_TEAM_ID",
+  "signingIdentity": "Developer ID Application: YOUR ORGANIZATION (TEAMID)",
+  "notaryKeychainProfile": "dsh-browser-bridge",
+  "keychainPath": null
+}

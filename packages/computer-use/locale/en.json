@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex-style computer use",
+    "description": "Enable macOS app control in PTC sessions and headless Chromium automation in new sessions. Grant Accessibility and Screen Recording to the helper; use cua for native apps and Playwright MCP for browser tabs. This bundle does not install or call Codex/ChatGPT, does not record continuously, asks before moving the system pointer, and denies arbitrary-code and local-upload tools by default."
+  }
+}

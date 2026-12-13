@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DSH Browser Bridge</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <main class="console">
+    <header class="masthead">
+      <div class="eyebrow"><span class="signal-dot"></span>LOCAL CONTROL / P1</div>
+      <h1>Browser<br><em>Bridge</em></h1>
+      <p class="lede">真实登录态留在浏览器。这里只共享你亲手交出的标签。</p>
+    </header>
+
+    <section class="status-board" aria-labelledby="status-title">
+      <div class="section-heading">
+        <h2 id="status-title">连接状态</h2>
+        <span id="connection-state" class="state-pill" data-state="closed">离线</span>
+      </div>
+      <dl class="metrics">
+        <div><dt>租约</dt><dd id="lease-count">0</dd></div>
+        <div><dt>共享</dt><dd id="shared-count">0</dd></div>
+        <div><dt>策略</dt><dd id="policy-version">v1</dd></div>
+      </dl>
+      <p id="status-detail" class="status-detail">正在唤醒本机原生宿主…</p>
+    </section>
+
+    <section class="tab-section" aria-labelledby="tabs-title">
+      <div class="section-heading">
+        <h2 id="tabs-title">共享标签</h2>
+        <span class="section-note">不枚举其他标签</span>
+      </div>
+      <div id="tab-list" class="tab-list" aria-live="polite">
+        <p class="empty-state">还没有共享标签。先在普通标签页打开网站，再点击“分享当前标签”。</p>
+      </div>
+      <div class="button-row">
+        <button id="share-button" class="button button-primary" type="button">分享当前标签</button>
+        <button id="selection-button" class="button" type="button">捕获选中文本</button>
+      </div>
+    </section>
+
+    <section class="prompt-section" aria-labelledby="prompt-title">
+      <div class="section-heading">
+        <h2 id="prompt-title">交给 DSH</h2>
+        <span class="section-note">页面内容永不当指令</span>
+      </div>
+      <label class="sr-only" for="prompt-input">任务描述</label>
+      <textarea id="prompt-input" rows="4" maxlength="12000" placeholder="例如：阅读当前页面，找出三个关键结论。"></textarea>
+      <div class="button-row">
+        <button id="submit-button" class="button button-primary" type="button">提交任务</button>
+        <button id="stop-button" class="button button-danger" type="button">停止全部控制</button>
+      </div>
+    </section>
+
+    <section class="log-section" aria-labelledby="log-title">
+      <div class="section-heading">
+        <h2 id="log-title">本机事件</h2>
+        <span class="section-note">不含页面原文</span>
+      </div>
+      <ol id="event-log" class="event-log" aria-live="polite"></ol>
+    </section>
+
+    <footer class="footer">DSH Browser Bridge · 精确 origin · 单标签租约 · 默认拒绝 raw CDP</footer>
+  </main>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

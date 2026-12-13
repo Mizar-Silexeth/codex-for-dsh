@@ -1,0 +1,24 @@
+[package]
+name = "dsh-browser-native-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+description = "Clean-room native host for the DSH Browser Bridge"
+license = "MIT"
+authors = ["DSH Browser Bridge contributors"]
+
+[lib]
+name = "dsh_browser_native_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dsh-browser-host"
+path = "src/bin/dsh-browser-host.rs"
+
+[[bin]]
+name = "dsh-browser-native-client"
+path = "src/bin/dsh-browser-native-client.rs"
+
+[profile.release]
+lto = "thin"
+strip = true

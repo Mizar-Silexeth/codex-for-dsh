@@ -1,0 +1,44 @@
+- insert:
+    - id: dsh-agent-browser-host
+      name: 'codex-for-dsh-agent-browser'
+      config:
+        executablePath: ''
+        profileDir: ''
+        assetRootDir: ''
+        width: 1281
+        height: 800
+        deviceScaleFactor: 1
+        screencastQuality: 80
+        cdpTimeoutMs: 10000
+        navigationTimeoutMs: 60000
+        ephemeralProfile: true
+        ephemeralAssets: true
+        browserProcessScope: session
+        firewallMode: required
+        firewallManifest: /usr/local/libexec/dsh-agent-browser/manifest.json
+        egressProxy: true
+        proxyIdleTimeoutMs: 30000
+        proxyMaxConnections: 256
+        blockWebRtcScripts: true
+        serviceWorkerPolicy: auto
+        allowObservationDuringUserControl: false
+        blockPrivateNetwork: true
+        allowedPrivateOrigins: []
+        blockPopups: true
+        subresourcePolicy: block-sensitive
+        blockedOrigins: []
+        maxAssetBytes: 33554432
+        assetTtlMs: 900000
+    - id: dsh-agent-browser-tools
+      name: 'codex-for-dsh-agent-browser/tools'
+      config:
+        enabled: true
+        navigationPolicy: policy
+        approvalLifetime: session
+        allowObservationDuringUserControl: false
+        deferAdvancedTools: false
+        blockedOrigins: []
+        maxScreenshotBytes: 33554432
+        approvalTtlMs: 60000
+        snapshotTtlMs: 120000
+        requestTimeoutMs: 120000

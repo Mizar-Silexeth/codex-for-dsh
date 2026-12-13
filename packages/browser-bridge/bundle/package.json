@@ -1,0 +1,54 @@
+{
+  "name": "dsh-browser-bridge-bundle",
+  "version": "0.2.12",
+  "description": "Installable DSH bundle for the native Browser Bridge provider",
+  "private": true,
+  "type": "module",
+  "main": "./lib/provider.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./lib/provider.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "build.mjs",
+    "check.mjs",
+    "test"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check && node check.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "darwin"
+      ]
+    }
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

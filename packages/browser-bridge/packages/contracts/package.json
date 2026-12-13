@@ -1,0 +1,42 @@
+{
+  "name": "dsh-browser-contracts",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./browser": {
+      "types": "./src/browser.ts",
+      "default": "./dist/browser.js"
+    }
+  },
+  "scripts": {
+    "build:browser": "tsc -p tsconfig.browser.json",
+    "check:browser": "tsc --noEmit -p tsconfig.browser.json",
+    "test": "npm run build:browser && node --import ./tests/register.mjs --test tests/*.test.mjs",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.0",
+    "typescript": "6.0.3"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

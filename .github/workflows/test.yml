@@ -1,0 +1,75 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        # Node floor honesty (audit #10): the Agent Browser Host declares
+        # engines >=24.9.0, which is what a real DSH install requires, so CI
+        # must cover 24.x. 22 is kept to prove the two lighter bundles and the
+        # pending-timer fix still hold on the current LTS. The old 20 leg was
+        # dropped: it tested a Node version below the Host's own declared floor,
+        # i.e. a configuration no user can actually have.
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    env:
+      # discoverChromium() reads PLAYWRIGHT_BROWSERS_PATH as its first root on
+      # every OS, so pointing it at one workspace-local path lets the SAME E2E
+      # suites find the browser we install below (the OS-specific default
+      # ~/.cache vs ~/Library/Caches paths were why these suites silently
+      # self-skipped on CI before).
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # P0-2 ③ — the `deepseek-harness` npm package is a RESERVED PLACEHOLDER
+      # (its npm README literally says "real package will be published when
+      # development completes"), so installing it to "provide peers" was fake
+      # peer realism. The real @deepseek-ai/* peer packages resolve from npmjs
+      # via the workspace dependency graph on their own; we no longer install a
+      # placeholder. Bundles require an already-installed DSH host (declared as
+      # peerDependencies) — see README "Development".
+      - name: Install workspaces (real @deepseek-ai/* peers from npmjs)
+        run: npm install --ignore-scripts
+
+      # P0-2 ① — install a real Chromium so the browser-backed E2E suites run
+      # for real instead of self-skipping (audit #2: CI was red/green depending
+      # on whether a browser happened to exist). --with-deps pulls the OS libs
+      # on Linux; on macOS it is a no-op. Browsers land in PLAYWRIGHT_BROWSERS_PATH.
+      - name: Install Chromium for real-browser E2E
+        run: |
+          # --with-deps resolves OS packages; on newer runner images some names
+          # were renamed (libasound2 -> libasound2t64) and apt then fails with
+          # "no installation candidate" even though the runner already ships the
+          # libraries. Tolerate that and fall back to the browser binary alone.
+          npx --yes playwright@1.57.0 install --with-deps chromium \
+            || { echo "::warning::playwright --with-deps failed (renamed OS packages?); installing browser only"; npx --yes playwright@1.57.0 install chromium; }
+          npx --yes playwright@1.57.0 --version | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        run: npm run build --if-present
+
+      - name: Check artifacts
+        run: npm run check --if-present
+
+      # P0-2 ② — cleanup/lifecycle suites print an explicit skip reason when a
+      # capability is genuinely absent (no macOS LaunchServices helper, no
+      # window-server display for headless reveal, no python3+aioquic for QUIC)
+      # via test/helpers/environment.mjs; they still FAIL when a capability that
+      # exists misbehaves. Do not force DSH_AGENT_BROWSER_CHROMIUM="" anymore —
+      # that env var (now removed) was what made E2E silently skip on CI.
+      - name: Unit + contract + real-browser suites
+        run: npm test

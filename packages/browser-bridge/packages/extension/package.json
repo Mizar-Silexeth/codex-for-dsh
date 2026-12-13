@@ -1,0 +1,26 @@
+{
+  "name": "dsh-browser-extension-ui",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "sync:contracts": "node scripts/sync-contracts.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "verify": "npm run check && npm test"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

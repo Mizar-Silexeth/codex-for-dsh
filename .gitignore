@@ -1,0 +1,62 @@
+node_modules/
+# build output stays untracked except shipped runtime projections
+packages/*/node_modules/
+*.tgz
+.DS_Store
+.playwright-mcp/
+.backups/
+backups/
+isolated/
+.tmp-*/
+coverage/
+*.log
+target/
+packages/browser-bridge/local/
+
+# placeholder demo art — stays untracked (on disk, never shipped); real captures ARE tracked
+docs/assets/preview-cua.png
+docs/assets/preview-sidebar.png
+
+# patch backups & editor droppings — never ship
+*.orig
+*.rej
+
+# ── 发布闸门（2026-12-13 任务书 F 件 2）：逆向战役取证件形态永不入库 ──
+# 依据：发布准备/inventory/codex-inventory-report.md §2 红线目录 + §6 P0-2/P0-3 + D-4/D-6/D-7
+# 这 32 行的判据（可复跑：发布准备/gate-check/measure.py）：
+#   红名单 74,267 件按「整树拷入发布仓」形态过 git check-ignore —— 74,261 件拦下（99.9919%）；
+#   剩 6 件＝本包自研测试夹具（发布仓 3 + 战役树母本 3），逐件归属判词见 gate-check/residual-exceptions.tsv；
+#   且已用真实 `git add` 对拍 5 例，证明 check-ignore 判定与 add 行为一致（measure.py 末段）。
+#   文件名层无法判定的一类（第三方 .js 与自研 .js 同形）由 gate-check/release-gate.py 的精确路径对账兜底。
+**/artifacts/
+**/byte-recovery/
+**/reverse-engineering/
+**/codex-home/
+**/codex-rollout-recorder/
+**/desktop-codex*/
+**/full-codex/
+**/ghidra-project*/
+**/app-asar/
+**/webview-asar/
+**/.codex/
+**/Documents/Codex/
+**/round3-delivery/
+**/deepseek-harness*/
+**/release-hold/
+*.dmg
+*.ar
+*.gbf
+*.disasm.txt
+*.codex-gzip
+**/installation_id
+**/auth.json
+users.ndjson*
+**/.dsh/profiles/
+**/.pnpm/@openai+codex*/
+**/evidence/
+**/snapshots/
+*.jsonl
+*.sqlite
+*.sqlite-*
+**/*-tool-test-report-*/
+**/codex-for-dsh-仓库副本*/

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex 风格电脑操作",
+    "description": "在 PTC 会话中启用 macOS 原生应用控制，并为新会话提供无头 Chromium 自动化。请给辅助程序授予辅助功能与屏幕录制权限；原生应用使用 cua，浏览器使用 Playwright MCP。此组合包不会安装或调用 Codex/ChatGPT，不会持续录屏，移动系统指针前会征求同意，并默认拒绝任意代码执行和本地上传工具。"
+  }
+}

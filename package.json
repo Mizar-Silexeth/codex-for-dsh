@@ -1,0 +1,48 @@
+{
+  "name": "codex-for-dsh",
+  "version": "0.2.12",
+  "description": "Codex-grade in-app browser, computer use, and real-browser bridge for DeepSeek Harness — one monorepo, three opt-in bundles.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "workspaces": [
+    "packages/agent-browser",
+    "packages/agent-browser/packages/*",
+    "packages/computer-use",
+    "packages/browser-bridge",
+    "packages/browser-bridge/packages/*",
+    "packages/browser-bridge/bundle",
+    "packages/browser-bridge/installer"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "bundle",
+    "codex",
+    "in-app-browser",
+    "computer-use",
+    "browser-extension",
+    "cdp",
+    "playwright"
+  ],
+  "scripts": {
+    "test": "npm run test:computer-use && npm run test:agent-browser && npm run test:bridge",
+    "test:computer-use": "npm --workspace dsh-codex-computer-use test",
+    "test:agent-browser": "npm --workspace codex-for-dsh-agent-browser test",
+    "test:bridge": "npm --workspace dsh-browser-bridge test",
+    "build": "npm --workspace codex-for-dsh-agent-browser run build",
+    "check": "npm --workspace codex-for-dsh-agent-browser run check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

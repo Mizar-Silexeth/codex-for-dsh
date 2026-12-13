@@ -1,0 +1,26 @@
+- insert:
+    - id: codex-cu-guard
+      name: 'dsh-codex-computer-use'
+    - id: codex-cu-computer-use
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: codex-cu-cua
+      name: 'dsh-codex-computer-use/cua-provider'
+      disabled: !!js process.platform !== 'darwin'
+      config:
+        agentPreset: ptc
+        requireSystemPointerApproval: true
+    - id: codex-cu-ui
+      name: '@deepseek-ai/dsh-cua'
+    - id: codex-cu-browser-use
+      name: '@deepseek-ai/dsh-browser-use'
+    - id: codex-cu-playwright
+      name: 'dsh-codex-computer-use/browser-provider'
+      config:
+        mode: launch
+        headless: true
+        toolCallTimeoutMs: 30000
+        # 按需启动：第一次调用浏览器工具才创建该 Session 的 MCP 进程。
+        idleTimeoutMs: 600000
+        maxConcurrent: 4
+        startupTimeoutMs: 30000
+        closeTimeoutMs: 5000

@@ -1,0 +1,72 @@
+{
+  "provenance": {
+    "measuredAt": "2026-12-13T04:12:11.959Z",
+    "commit": "274995931217d20a8b42ad53cdb0b810cedf76ba",
+    "command": "npm test",
+    "note": "per-suite node --test totals, in execution order: computer-use, tools, client, host, bridge-bundle, contracts, provider, installer"
+  },
+  "suites": [
+    {
+      "suite": 1,
+      "tests": 29,
+      "pass": 29,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "suite": 2,
+      "tests": 49,
+      "pass": 49,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "suite": 3,
+      "tests": 107,
+      "pass": 106,
+      "fail": 0,
+      "skipped": 1
+    },
+    {
+      "suite": 4,
+      "tests": 319,
+      "pass": 319,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "suite": 5,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "suite": 6,
+      "tests": 74,
+      "pass": 74,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "suite": 7,
+      "tests": 14,
+      "pass": 14,
+      "fail": 0,
+      "skipped": 0
+    },
+    {
+      "suite": 8,
+      "tests": 24,
+      "pass": 24,
+      "fail": 0,
+      "skipped": 0
+    }
+  ],
+  "totals": {
+    "tests": 620,
+    "pass": 619,
+    "fail": 0,
+    "skipped": 1
+  }
+}

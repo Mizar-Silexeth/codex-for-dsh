@@ -1,0 +1,4 @@
+# build output (root projection is the only tracked copy; scripts/build.mjs
+# regenerates this intermediate classic-script artifact and copies it to the
+# package root as client.js). Byte-identical duplicate in git = audit #6.
+/client.js

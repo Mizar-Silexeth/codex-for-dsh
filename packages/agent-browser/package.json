@@ -1,0 +1,64 @@
+{
+  "name": "codex-for-dsh-agent-browser",
+  "version": "0.2.12",
+  "type": "module",
+  "exports": {
+    ".": "./packages/host/index-final.js",
+    "./host": "./packages/host/index.js",
+    "./tools": "./packages/tools/dist/index-final.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./skills/*": "./skills/*",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "/client.js",
+    "packages/client/index.js",
+    "cordis.patch.yml",
+    "packages/host/index.js",
+    "packages/host/index-final.js",
+    "packages/host/src",
+    "packages/host/helper",
+    "packages/tools/dist",
+    "locale/*.json",
+    "skills",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-connection"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "pretest": "npm run build",
+    "prepack": "npm run build && npm run check",
+    "test": "npm --prefix packages/tools test && npm --prefix packages/client test && npm --prefix packages/host test"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

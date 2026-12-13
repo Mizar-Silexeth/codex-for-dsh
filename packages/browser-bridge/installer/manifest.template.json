@@ -1,0 +1,9 @@
+{
+  "name": "dev.dsh.browserbridge",
+  "description": "DSH Browser Bridge native messaging client",
+  "path": "/Applications/DSH Browser Bridge.app/Contents/MacOS/dsh-browser-native-client",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://<DSH_EXTENSION_ID>/"
+  ]
+}

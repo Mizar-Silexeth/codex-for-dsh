@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">DSH Browser Bridge</title>
+  <rect x="6" y="10" width="52" height="38" rx="8" fill="#101828"/>
+  <rect x="10" y="14" width="44" height="30" rx="5" fill="#f8fafc"/>
+  <path d="M10 22h44" stroke="#cbd5e1" stroke-width="2"/>
+  <circle cx="16" cy="18" r="1.6" fill="#f97066"/>
+  <circle cx="22" cy="18" r="1.6" fill="#fdb022"/>
+  <circle cx="28" cy="18" r="1.6" fill="#12b76a"/>
+  <path d="M18 48v6m28-6v6M14 54h36" stroke="#101828" stroke-width="3" stroke-linecap="round"/>
+  <path d="M22 30h20M22 36h12" stroke="#2563eb" stroke-width="3" stroke-linecap="round"/>
+</svg>

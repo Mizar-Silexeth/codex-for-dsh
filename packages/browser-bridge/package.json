@@ -1,0 +1,37 @@
+{
+  "name": "dsh-browser-bridge",
+  "version": "0.2.12",
+  "type": "module",
+  "workspaces": [
+    "bundle",
+    "packages/contracts",
+    "packages/provider",
+    "installer"
+  ],
+  "scripts": {
+    "test": "npm --workspace dsh-browser-bridge-bundle run test && npm --workspace dsh-browser-contracts run test && npm --workspace dsh-browser-provider run test && npm --workspace dsh-browser-installer run test",
+    "check": "npm --workspace dsh-browser-bridge-bundle run check && npm --workspace dsh-browser-contracts run check && npm --workspace dsh-browser-provider run check && npm --workspace dsh-browser-installer run check",
+    "release:check": "node release/release.mjs --check",
+    "release:dry-run": "node release/release.mjs --dry-run",
+    "release:verify": "node release/release.mjs verify",
+    "test:release": "node --test release/test/*.test.mjs",
+    "test:e2e": "node tests/e2e/independent-process.mjs tests/e2e/real-chromium.mjs",
+    "test:e2e:negative-control": "node tests/e2e/sandbox-negative-control.mjs",
+    "test:e2e:bundle": "node tests/e2e/installed-bundle.mjs"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

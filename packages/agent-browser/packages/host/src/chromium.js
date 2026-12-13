@@ -1,0 +1,310 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { CdpPipeClient } from './cdp-pipe.js'
+import { HostError, ERROR_CODES } from './errors.js'
+import { launchSandboxChromium } from '../helper/sandbox-launch.mjs'
+
+const MAC_CANDIDATES = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+]
+
+async function exists(file) {
+  try {
+    await fs.access(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function cachedPlaywrightChromiums() {
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright'),
+  ].filter(Boolean)
+  const candidates = []
+  for (const root of roots) {
+    let entries
+    try {
+      entries = await fs.readdir(root)
+    } catch {
+      continue
+    }
+    for (const entry of entries.sort().reverse()) {
+      if (!entry.startsWith('chromium-')) continue
+      candidates.push(
+        path.join(root, entry, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+        path.join(root, entry, 'chrome-linux', 'chrome'),
+        path.join(root, entry, 'chrome-win', 'chrome.exe'),
+      )
+    }
+  }
+  return candidates
+}
+
+export async function discoverChromium(explicitPath) {
+  const candidates = [
+    explicitPath,
+    process.env.DSH_AGENT_BROWSER_CHROMIUM,
+    process.env.CHROME_PATH,
+    ...await cachedPlaywrightChromiums(),
+    ...MAC_CANDIDATES,
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate)
+    if (await exists(resolved)) return resolved
+  }
+  throw new HostError(
+    ERROR_CODES.BROWSER_UNAVAILABLE,
+    'No Chromium executable found; set executablePath or DSH_AGENT_BROWSER_CHROMIUM',
+  )
+}
+
+function verifyCommandLine(args, profileDir, proxyServer) {
+  if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) {
+    throw new HostError(ERROR_CODES.CDP_ERROR, 'Browser.getBrowserCommandLine returned invalid arguments')
+  }
+  if (!args.includes('--headless=new') || !args.includes('--remote-debugging-pipe')) {
+    throw new HostError(ERROR_CODES.CDP_ERROR, 'Chromium did not start in headless pipe mode')
+  }
+  if (!args.includes(`--user-data-dir=${profileDir}`)) {
+    throw new HostError(ERROR_CODES.CDP_ERROR, 'Chromium command line does not contain the selected profile')
+  }
+  for (const required of ['--password-store=basic', '--use-mock-keychain']) {
+    if (!args.includes(required)) {
+      throw new HostError(ERROR_CODES.CDP_ERROR, `Chromium command line is missing keychain isolation flag: ${required}`)
+    }
+  }
+  if (proxyServer) {
+    for (const required of [
+      `--proxy-server=${proxyServer}`,
+      '--proxy-bypass-list=<-loopback>',
+      '--disable-quic',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ]) {
+      if (!args.includes(required)) {
+        throw new HostError(ERROR_CODES.CDP_ERROR, `Chromium command line is missing egress proxy flag: ${required}`)
+      }
+    }
+  }
+  for (const forbidden of ['--no-sandbox', '--disable-setuid-sandbox', '--remote-debugging-port']) {
+    if (args.some(arg => arg === forbidden || arg.startsWith(`${forbidden}=`))) {
+      throw new HostError(ERROR_CODES.CDP_ERROR, `Chromium command line contains forbidden flag: ${forbidden}`)
+    }
+  }
+}
+
+export function buildChromiumArgs(options = {}) {
+  const { proxyServer } = typeof options === 'string' ? { proxyServer: options } : options
+  const proxyMatch = typeof proxyServer === 'string' ? /^127\.0\.0\.1:(\d+)$/u.exec(proxyServer) : null
+  const proxyPort = proxyMatch ? Number(proxyMatch[1]) : undefined
+  if (proxyServer !== undefined && (!proxyMatch || !Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535)) {
+    throw new HostError(ERROR_CODES.INVALID_ARGUMENT, 'proxyServer must be a 127.0.0.1 TCP address with a valid port')
+  }
+  const proxyArgs = proxyServer
+    ? [
+      `--proxy-server=${proxyServer}`,
+      '--proxy-bypass-list=<-loopback>',
+      '--disable-quic',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ]
+    : []
+  return [
+    '--enable-automation',
+    '--no-first-run',
+    '--disable-default-apps',
+    '--disable-background-networking',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-extensions',
+    '--metrics-recording-only',
+    '--no-default-browser-check',
+    '--password-store=basic',
+    '--use-mock-keychain',
+    ...proxyArgs,
+    'about:blank',
+  ]
+}
+
+export class ChromiumProcess {
+  constructor(config = {}) {
+    this.config = config
+    this.child = undefined
+    this.cdp = undefined
+    this.launch = undefined
+    this.socket = undefined
+    this.profileDir = config.profileDir
+    this.ownsProfileDir = false
+    this.stderrTail = ''
+    this.browserCommandLine = undefined
+    this.closing = undefined
+    this.isClosing = false
+    this.crashReported = false
+  }
+
+  async start() {
+    if (this.cdp) return this.cdp
+    if (this.config.noSandbox) {
+      throw new HostError(ERROR_CODES.INVALID_ARGUMENT, 'noSandbox is not supported; use the LaunchServices sandbox helper')
+    }
+    const executablePath = await discoverChromium(this.config.executablePath)
+    if (this.config.launcherPath && process.platform !== 'darwin') {
+      throw new HostError(ERROR_CODES.INVALID_ARGUMENT, 'firewall launcher is only supported on macOS')
+    }
+    if (!this.profileDir && this.config.ephemeralProfile) {
+      this.profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-agent-browser-'))
+      this.ownsProfileDir = true
+    } else {
+      if (!this.profileDir) this.profileDir = path.join(os.homedir(), '.dsh', 'agent-browser', 'profile')
+      await fs.mkdir(this.profileDir, { recursive: true, mode: 0o700 })
+    }
+    const extraArgs = buildChromiumArgs({ proxyServer: this.config.proxyServer })
+    try {
+      if (process.platform === 'darwin') {
+        this.launch = await launchSandboxChromium({
+          chromiumPath: executablePath,
+          chromiumLauncherPath: this.config.launcherPath,
+          profileDir: this.profileDir,
+          chromiumArgs: extraArgs,
+          helperAppPath: this.config.helperAppPath,
+          runtimeRoot: this.config.runtimeRoot,
+          launchTimeoutMs: this.config.launchTimeoutMs ?? 10_000,
+          handshakeTimeoutMs: this.config.handshakeTimeoutMs ?? 5_000,
+        })
+        this.socket = this.launch.socket
+        this.child = {
+          pid: this.launch.ready.chromiumPid,
+          exitCode: null,
+          signalCode: null,
+          kill: signal => {
+            this.crash(new HostError(ERROR_CODES.BROWSER_CRASHED, `Chromium terminated (${signal ?? 'unknown'})`))
+            return true
+          },
+        }
+        this.cdp = new CdpPipeClient({
+          input: this.socket,
+          output: this.socket,
+          onEvent: message => this.config.onEvent?.(message),
+          timeoutMs: this.config.cdpTimeoutMs ?? 10_000,
+          startupMethods: ['Browser.getVersion', 'Browser.getBrowserCommandLine'],
+        })
+        this.socket.on('close', () => {
+          if (!this.isClosing) this.crash(new HostError(ERROR_CODES.BROWSER_CRASHED, 'Chromium helper connection closed'))
+        })
+        this.socket.on('error', error => {
+          if (!this.isClosing) this.crash(error)
+        })
+      } else {
+        const args = [
+          '--headless=new',
+          '--remote-debugging-pipe',
+          `--user-data-dir=${this.profileDir}`,
+          ...extraArgs,
+        ]
+        this.child = spawn(executablePath, args, {
+          stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+          windowsHide: true,
+        })
+        this.child.stderr?.on('data', chunk => {
+          this.stderrTail = `${this.stderrTail}${chunk.toString('utf8')}`.slice(-8192)
+        })
+        this.cdp = new CdpPipeClient({
+          input: this.child.stdio[3],
+          output: this.child.stdio[4],
+          onEvent: message => this.config.onEvent?.(message),
+          timeoutMs: this.config.cdpTimeoutMs ?? 10_000,
+          startupMethods: ['Browser.getVersion', 'Browser.getBrowserCommandLine'],
+        })
+        this.child.on('error', error => this.crash(error))
+        this.child.on('exit', (code, signal) => {
+          this.crash(new HostError(
+            ERROR_CODES.BROWSER_CRASHED,
+            `Chromium exited (${code ?? signal ?? 'unknown'})`,
+            { code, signal, stderrTail: this.stderrTail },
+          ))
+        })
+      }
+
+      const version = await this.cdp.send('Browser.getVersion')
+      if (!version?.product) throw new HostError(ERROR_CODES.CDP_ERROR, 'Browser.getVersion returned no product')
+      const command = await this.cdp.send('Browser.getBrowserCommandLine')
+      this.browserCommandLine = command?.arguments
+      verifyCommandLine(this.browserCommandLine, this.profileDir, this.config.proxyServer)
+      this.cdp.completeStartup()
+      return this.cdp
+    } catch (error) {
+      await this.close().catch(() => {})
+      throw error
+    }
+  }
+
+  crash(error) {
+    if (this.crashReported || this.isClosing) return
+    this.crashReported = true
+    this.cdp?.closeWithError(error)
+    this.config.onCrash?.(error)
+    void this.close().catch(() => {})
+  }
+
+  async close() {
+    if (this.closing) return this.closing
+    this.isClosing = true
+    this.closing = (async () => {
+      if (this.cdp && !this.cdp.closed) {
+        await this.cdp.send('Browser.close').catch(() => {})
+      }
+      if (this.launch) {
+        const socket = this.socket
+        if (socket && !socket.destroyed) {
+          await Promise.race([
+            new Promise(resolve => socket.once('close', resolve)),
+            new Promise(resolve => setTimeout(resolve, 1_000)),
+          ])
+        }
+        await this.launch.dispose().catch(error => {
+          if (this.launch.disposeError) throw this.launch.disposeError
+          throw error
+        })
+      } else if (this.child) {
+        const child = this.child
+        if (child.exitCode === null || child.signalCode === null) {
+          await new Promise(resolve => {
+            if (child.exitCode !== null || child.signalCode !== null) {
+              resolve()
+              return
+            }
+            const timer = setTimeout(() => child.kill('SIGKILL'), 3_000)
+            timer.unref?.()
+            child.once('exit', () => {
+              clearTimeout(timer)
+              resolve()
+            })
+            child.kill('SIGTERM')
+          })
+        }
+      }
+      this.cdp?.close()
+      this.cdp = undefined
+      this.socket = undefined
+      this.launch = undefined
+      this.child = undefined
+      if (this.ownsProfileDir && this.profileDir) {
+        const quarantine = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-agent-browser-quarantine-'))
+        const moved = path.join(quarantine, 'profile')
+        await fs.rename(this.profileDir, moved).catch(async () => {
+          await fs.rm(this.profileDir, { recursive: true, force: true }).catch(() => {})
+        })
+        await fs.rm(quarantine, { recursive: true, force: true }).catch(() => {})
+      }
+    })()
+    return this.closing
+  }
+}

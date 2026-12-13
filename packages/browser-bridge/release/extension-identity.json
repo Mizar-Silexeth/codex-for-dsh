@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "algorithm": "RSA-2048",
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwX03ONnyeVBege+HSygZ\nUmdmnBwtVUI+PgbYqiMc2sW41JYFzcddrZOrd33HlqenyCibG+ePaSp8WfF4/Vrd\nYIQWi6KJgZL8qS3GXKxO5G3Wdy60uGL0XE1alyUPuPBdfPBUgBxMkn0jyeINdUs9\nREBXA6rusZNn24u9yrVgFqlcw8RoWzYJbcX+JGCxnfSolZ6bFSupCdOEqOSmtr7l\nGIrUFVK2opfqqtHpM3ih3TguOXLwGzgXRLc8hvF0tL/dJl3ukd+rZ8dycTV2Qeoc\ntfMIHdTRAtw7G51yLdxyNQLvHNuTK0IQzPKb66r0ewKBy/OQo15GbjKL2SenWx8I\n6wIDAQAB\n-----END PUBLIC KEY-----\n",
+  "publicKeyDerBase64": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwX03ONnyeVBege+HSygZUmdmnBwtVUI+PgbYqiMc2sW41JYFzcddrZOrd33HlqenyCibG+ePaSp8WfF4/VrdYIQWi6KJgZL8qS3GXKxO5G3Wdy60uGL0XE1alyUPuPBdfPBUgBxMkn0jyeINdUs9REBXA6rusZNn24u9yrVgFqlcw8RoWzYJbcX+JGCxnfSolZ6bFSupCdOEqOSmtr7lGIrUFVK2opfqqtHpM3ih3TguOXLwGzgXRLc8hvF0tL/dJl3ukd+rZ8dycTV2QeoctfMIHdTRAtw7G51yLdxyNQLvHNuTK0IQzPKb66r0ewKBy/OQo15GbjKL2SenWx8I6wIDAQAB",
+  "publicKeySha256": "e6ca0c973af25379245575b5ac4f2c24eb0b3f226481d3a8fdc2d6508dbc3dbb",
+  "extensionId": "ogmkamjhdkpcfdhjceffhflfkmepcmce",
+  "keychain": {
+    "service": "dev.dsh.browserbridge.extension-key",
+    "account": "release-identity"
+  },
+  "createdAt": "2026-12-03T17:08:24.609Z"
+}

@@ -1,0 +1,6 @@
+# 0.2.12 整合候选三包（任务书 I · 2026-12-13）
+# 核验只允许命令现读（shasum -a 256 -c dist-release/SHA256SUMS.txt），禁止引用文档旧数。
+# 双次 npm pack 同哈希已实证（第二次 pack 到独立空目录逐文件对比，三件 MATCH）。
+4b488b8c9cf19a327f28ab90d850877eafc90d8a32b228a367e6a0fc684720be  dist-release/codex-for-dsh-agent-browser-0.2.12.tgz
+a8829fb3325a963eba80b478aff7de594677ab02e358f50de2f619e981db3021  dist-release/dsh-browser-bridge-0.2.12.tgz
+152efe6f3424f9456de263f5c813c68d70ac62c37d4f65502373af7986a74b49  dist-release/dsh-codex-computer-use-0.2.12.tgz

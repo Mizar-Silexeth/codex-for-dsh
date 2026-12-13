@@ -1,0 +1,10 @@
+{
+  "entry": "packages/provider/src/index.ts",
+  "outfile": "bundle/lib/provider.js",
+  "format": "esm",
+  "platform": "node",
+  "target": "node22",
+  "external": [
+    "@deepseek-ai/*"
+  ]
+}

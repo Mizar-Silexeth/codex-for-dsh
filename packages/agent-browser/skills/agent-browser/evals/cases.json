@@ -1,0 +1,54 @@
+{
+  "evals": [
+    {
+      "skill": "agent-browser",
+      "kind": "positive",
+      "prompt": "Open https://example.com in the in-app browser and click Docs."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "positive",
+      "prompt": "Inspect the live page and verify the layout visually."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "positive",
+      "prompt": "Take a screenshot of the current per-session window."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "positive",
+      "prompt": "Navigate to this URL in the floating window."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "positive",
+      "prompt": "I need to log in; ask me to take over for CAPTCHA in Agent Browser."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "positive",
+      "prompt": "Use the shared browser page to check whether the button is visible."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "negative",
+      "prompt": "Read this pasted article and summarize it."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "negative",
+      "prompt": "Explain how DNS works."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "negative",
+      "prompt": "Write a Python function that sorts a list."
+    },
+    {
+      "skill": "agent-browser",
+      "kind": "negative",
+      "prompt": "Draft a plan for next quarter."
+    }
+  ]
+}

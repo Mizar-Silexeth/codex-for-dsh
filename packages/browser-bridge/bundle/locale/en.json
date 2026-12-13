@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Browser Bridge",
+    "description": "Connect DSH to explicitly shared Chromium tabs through a native host. The provider stays disabled until configured.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "title": "Agent Browser",
+    "description": "A real Chromium page inside a floating DSH window. The user and agent share the same live page without stealing screen focus.",
+    "detail": "docs/DETAIL.md"
+  },
+  "ui": {
+    "open": "Open Agent Browser",
+    "close": "Close",
+    "minimize": "Minimize",
+    "reload": "Reload",
+    "back": "Back",
+    "forward": "Forward",
+    "address": "Enter an HTTP(S) address",
+    "go": "Go",
+    "status": "Browser status",
+    "connecting": "Connecting to the in-app browser…",
+    "ready": "Ready",
+    "offline": "The in-app browser is offline.",
+    "approval": "Waiting for approval…",
+    "error": "Browser error"
+  }
+}

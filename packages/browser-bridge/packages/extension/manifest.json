@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "DSH Browser Bridge",
+  "short_name": "DSH Bridge",
+  "version": "0.1.0",
+  "description": "Owner-controlled browser bridge for DSH. Shares only explicitly approved tabs; raw CDP, arbitrary JavaScript, uploads, downloads, and full tab enumeration are denied by default.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "alarms",
+    "debugger",
+    "nativeMessaging",
+    "scripting",
+    "sidePanel",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "src/background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开 DSH Browser Bridge"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/sidepanel.html"
+  },
+  "content_scripts": [],
+  "web_accessible_resources": [],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}

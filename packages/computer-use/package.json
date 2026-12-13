@@ -1,0 +1,82 @@
+{
+  "name": "dsh-codex-computer-use",
+  "version": "0.2.12",
+  "description": "Opt-in Codex-style macOS computer use and sandbox-compatible headless Chromium automation for DeepSeek Harness.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./browser-provider": "./browser-provider.js",
+    "./cua-provider": "./cua-provider.js",
+    "./codex-cua-facade": "./codex-cua-facade.js",
+    "./ax-diff": "./ax-diff.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "browser-provider.js",
+    "lazy-mcp.js",
+    "cua-provider.js",
+    "codex-cua-facade.js",
+    "ax-diff.js",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/*.md",
+    "bin/*",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@playwright/mcp": "0.0.80"
+  },
+  "optionalDependencies": {
+    "@deepseek-ai/dsh-experimental-cua-macos": "0.2.2-rc.5"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-browser-use": ">= 0.2.2-rc.5",
+    "@deepseek-ai/dsh-computer-use": ">= 0.2.2-rc.5",
+    "@deepseek-ai/dsh-cua": ">= 0.2.2-rc.5",
+    "@deepseek-ai/dsh-experimental-browser-use-runtime": ">= 0.2.2-rc.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-browser-use": {
+      "optional": false
+    },
+    "@deepseek-ai/dsh-computer-use": {
+      "optional": false
+    },
+    "@deepseek-ai/dsh-cua": {
+      "optional": false
+    },
+    "@deepseek-ai/dsh-experimental-browser-use-runtime": {
+      "optional": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mizar-Silexeth/codex-for-dsh.git"
+  },
+  "homepage": "https://github.com/Mizar-Silexeth/codex-for-dsh#readme",
+  "bugs": {
+    "url": "https://github.com/Mizar-Silexeth/codex-for-dsh/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "plugin",
+    "codex"
+  ]
+}

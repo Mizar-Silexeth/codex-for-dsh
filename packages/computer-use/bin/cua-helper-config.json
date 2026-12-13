@@ -1,0 +1,5 @@
+{
+  "helperPath": "",
+  "helperPathEnv": "DSH_CUA_HELPER_PATH",
+  "notes": "Leave helperPath empty to auto-discover the signed DSH Computer Use helper: first $DSH_CUA_HELPER_PATH, then the release helper under ~/Library/Application Support/DeepSeek Harness/Computer Use, then the @deepseek-ai/dsh-experimental-cua-macos package installed next to this plugin. Set helperPath only when you must pin a specific build."
+}

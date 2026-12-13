@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "浏览器桥接",
+    "description": "通过本机原生主机把 DSH 连接到用户明确共享的 Chromium 标签页。完成配置前 provider 保持禁用。",
+    "detail": "docs/DETAIL.md"
+  }
+}

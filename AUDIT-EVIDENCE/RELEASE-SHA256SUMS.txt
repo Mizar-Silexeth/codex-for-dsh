@@ -1,0 +1,3 @@
+fb3d5c1c65b4a8853a43a4a518f64343c900fc3521cba231caf517c801c715f3  codex-for-dsh-agent-browser-0.2.12.tgz
+f2039e760df56132740a06e0efd380bf1d04a7dd8077756539b1b781fa027ea4  dsh-browser-bridge-bundle-0.2.12.tgz
+d11aabf9ac9f2e83c48be6d2111dc93dfd6ecb7f82047e7ddd43a768395edabe  dsh-codex-computer-use-0.2.12.tgz
