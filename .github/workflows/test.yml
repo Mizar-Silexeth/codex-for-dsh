@@ -13,7 +13,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # PINNED IMAGE, NOT `ubuntu-latest` (2026-12-13, run 49083631002):
+        # ubuntu-latest moved to 26.04 and the pinned downloader
+        # (playwright@1.57.0, see step below) has no ubuntu26.04-x64 entry in its
+        # browser registry, so `playwright install chromium` dies with
+        # "Playwright does not support chromium on ubuntu26.04-x64" before a
+        # single test runs. Measured support matrix (playwright-core tarballs,
+        # grep for "ubuntu26.04"): 1.55–1.60 = 0 hits, 1.61.0 = first release
+        # that registers ubuntu26.04. Two candidate fixes:
+        #   (a) pin the runner image to 24.04  <- chosen
+        #   (b) bump the downloader to playwright@1.61.0
+        # (a) wins on risk: it changes one label and keeps the exact browser
+        # revision every other suite here was validated against, whereas (b)
+        # silently swaps the Chromium build under the real-browser E2E legs
+        # (QUIC/WebTransport/screenshot/screencast) and would also need the
+        # 26.04 apt package set re-verified. This file pins every other moving
+        # part (actions/*, playwright@1.57.0); the floating OS label was the one
+        # unpinned input and it is exactly what broke. When the 24.04 image is
+        # retired, do (b) as its own change and re-run the full real-browser
+        # matrix with it.
+        os: [ubuntu-24.04, macos-latest]
         # Node floor honesty (audit #10): the Agent Browser Host declares
         # engines >=24.9.0, which is what a real DSH install requires, so CI
         # must cover 24.x. 22 is kept to prove the two lighter bundles and the
