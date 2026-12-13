@@ -256,6 +256,19 @@ export class ChromiumProcess {
       return this.cdp
     } catch (error) {
       await this.close().catch(() => {})
+      // A start-up failure on a non-darwin host surfaces as a bare ECONNRESET
+      // from the CDP pipe: Chromium writes its reason to stderr and exits, and
+      // the pipe closes before the first command is answered. Without the
+      // stderr tail that reads like a random socket error and hides the actual
+      // cause (on a stock Ubuntu runner: the kernel user-namespace sandbox is
+      // unavailable, so Chromium aborts unless it is told how to run). Attach
+      // what Chromium said, so the failure is diagnosable from the CI log
+      // instead of requiring a reproduction on the runner.
+      if (this.stderrTail && !error.details?.stderrTail) {
+        const detail = this.stderrTail.slice(-2000)
+        error.details = { ...(error.details ?? {}), stderrTail: detail }
+        error.message = `${error.message} — Chromium stderr: ${detail.replace(/\s+/gu, ' ').trim().slice(0, 600)}`
+      }
       throw error
     }
   }
