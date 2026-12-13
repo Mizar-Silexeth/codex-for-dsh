@@ -5,13 +5,13 @@
 
 **对账项 38：HIT 38 / MISS 0。**
 
-测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `b219072`，2026-12-13T11:50:10.356Z 实测）：**tests 636 / pass 635 / fail 0 / skipped 1**。
+测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `4d2d5c1`，2026-12-13T13:36:04.152Z 实测）：**tests 636 / pass 634 / fail 0 / skipped 2**。
 
 | # | 文档来源 | 文档声称 | 代码真值 | 判定 | 证据 |
 |---|---|---|---|---|---|
 | 1 | README.md | firewallMode (security-layer claim) = `required` | `required` | **HIT** | README.md:26 vs cordis.patch.yml:17 |
-| 2 | README.md | firewallMode (quick-start note) = `required` | `required` | **HIT** | README.md:65 vs cordis.patch.yml:17 |
-| 3 | README.md | firewallMode (config table Default cell) = `required` | `required` | **HIT** | README.md:76 vs cordis.patch.yml:17 |
+| 2 | README.md | firewallMode (quick-start note) = `required` | `required` | **HIT** | README.md:74 vs cordis.patch.yml:17 |
+| 3 | README.md | firewallMode (config table Default cell) = `required` | `required` | **HIT** | README.md:85 vs cordis.patch.yml:17 |
 | 4 | (code↔code) | Schema default vs shipped patch | `required` | **HIT** | index.js:30 ↔ cordis.patch.yml:17 |
 | 5 | README.md | best-effort escape hatch documented, not defaulted | `best-effort` mentioned | **HIT** | README explains the no-root mode while the shipped default stays `required` |
 | 6 | README.md | navigationPolicy = `policy` | `policy` | **HIT** | README config table row navigationPolicy |
@@ -46,7 +46,7 @@
 | 35 | README.md | client bundle = 109 | `109` | **HIT** | client node --test total |
 | 36 | README.md | tools bundle = 54 | `54` | **HIT** | tools node --test total |
 | 37 | README.md | both count lines parse to numbers | parsed | **HIT** | README agent-browser test-count line and quick-start `npm test` line must keep this exact shape |
-| 38 | (measured) | recorded run has zero failures | 0 failed / 1 skipped | **HIT** | measured at commit b219072 on 2026-12-13T11:50:10.356Z |
+| 38 | (measured) | recorded run has zero failures | 0 failed / 2 skipped | **HIT** | measured at commit 4d2d5c1 on 2026-12-13T13:36:04.152Z |
 
 ## MISS 明细
 
