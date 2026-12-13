@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { firewallToolchainSkipReason } from '../test/helpers/environment.mjs'
 
 const execFileAsync = promisify(execFile)
 const helperDir = path.dirname(fileURLToPath(import.meta.url))
@@ -303,7 +304,20 @@ after(async () => {
 })
 
 export function registerFirewallToolTests() {
-  test('F2P: build script creates both signed tools in a new output directory', async () => {
+  // These register the macOS C toolchain suites (setgid launcher + gidcheck,
+  // both compiled with -mmacosx-version-min). Linux has no such compiler line
+  // and no setgid/pf story, so each test prints its reason and skips there;
+  // on macOS macFirewallSkipReason is null and every body runs unchanged.
+  const macFirewallSkipReason = firewallToolchainSkipReason()
+  const macTest = (name, fn) => test(name, async t => {
+    if (macFirewallSkipReason) {
+      t.diagnostic(`SKIP ${name}: ${macFirewallSkipReason}`)
+      t.skip(macFirewallSkipReason)
+      return
+    }
+    return fn(t)
+  })
+  macTest('F2P: build script creates both signed tools in a new output directory', async () => {
     const outputDir = path.join(root, 'build-output')
     const result = await run('/bin/bash', [
       buildScript,
@@ -328,7 +342,7 @@ export function registerFirewallToolTests() {
     assert.doesNotMatch(script, /DSH_FIREWALL_TESTING/)
   })
 
-  test('F2P: launcher source forbids setuid, shell and process-spawn APIs', async () => {
+  macTest('F2P: launcher source forbids setuid, shell and process-spawn APIs', async () => {
     const source = await fs.readFile(launcherSource, 'utf8')
     assert.match(source, /#define REQUIRED_LAUNCHER_MODE 02755/)
     assert.doesNotMatch(source, /\bsetuid\s*\(/)
@@ -345,7 +359,7 @@ export function registerFirewallToolTests() {
     assert.doesNotMatch(checker, /\bpopen\s*\(/)
   })
 
-  test('F2P: gid matching covers real/effective/saved and fails closed on unverifiable pids', async () => {
+  macTest('F2P: gid matching covers real/effective/saved and fails closed on unverifiable pids', async () => {
     const harnessSource = path.join(root, 'gid-logic-test.c')
     const harnessBinary = path.join(root, 'gid-logic-test')
     const includePath = gidcheckSource.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
@@ -395,21 +409,21 @@ int main(void) {
     assert.equal(result.code, 0, result.stderr)
   })
 
-  test('F2P negative: wrong expected uid fails before exec', async () => {
+  macTest('F2P negative: wrong expected uid fails before exec', async () => {
     const launcher = await compileLauncher('launcher-wrong-uid', { uid: process.getuid() + 1 })
     const result = await run(launcher, launcherArgs(fixturePath, ['--probe']))
     assert.notEqual(result.code, 0)
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: wrong expected gid fails before exec', async () => {
+  macTest('F2P negative: wrong expected gid fails before exec', async () => {
     const launcher = await compileLauncher('launcher-wrong-gid', { gid: process.getgid() + 1 })
     const result = await run(launcher, launcherArgs(fixturePath, ['--probe']))
     assert.notEqual(result.code, 0)
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: launcher mode other than the required mode fails before exec', async () => {
+  macTest('F2P negative: launcher mode other than the required mode fails before exec', async () => {
     const launcher = path.join(root, 'launcher-wrong-mode')
     await fs.copyFile(baseLauncher, launcher)
     await fs.chmod(launcher, 0o700)
@@ -418,21 +432,21 @@ int main(void) {
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: non-root launcher owner is rejected', async () => {
+  macTest('F2P negative: non-root launcher owner is rejected', async () => {
     const launcher = await compileLauncher('launcher-wrong-owner', { launcherOwnerUid: 0 })
     const result = await run(launcher, launcherArgs(fixturePath, ['--probe']))
     assert.notEqual(result.code, 0)
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: non-root allowlist owner is rejected', async () => {
+  macTest('F2P negative: non-root allowlist owner is rejected', async () => {
     const launcher = await compileLauncher('launcher-wrong-allowlist-owner', { allowlistOwnerUid: 0 })
     const result = await run(launcher, launcherArgs(fixturePath, ['--probe']))
     assert.notEqual(result.code, 0)
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: group/world-writable allowlist is rejected', async () => {
+  macTest('F2P negative: group/world-writable allowlist is rejected', async () => {
     const writableAllowlist = path.join(root, 'writable-allowlist.txt')
     await fs.writeFile(writableAllowlist, `${fixturePath}\n`, { mode: 0o666 })
     await fs.chmod(writableAllowlist, 0o666)
@@ -442,7 +456,7 @@ int main(void) {
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: disallowed, relative and empty Chromium paths fail closed', async () => {
+  macTest('F2P negative: disallowed, relative and empty Chromium paths fail closed', async () => {
     for (const candidate of ['/bin/echo', 'relative/chromium', '']) {
       const result = await run(baseLauncher, launcherArgs(candidate, ['--probe']))
       assert.notEqual(result.code, 0, `candidate unexpectedly accepted: ${JSON.stringify(candidate)}`)
@@ -450,7 +464,7 @@ int main(void) {
     }
   })
 
-  test('F2P negative: launcher invoked through a symlink is rejected', async () => {
+  macTest('F2P negative: launcher invoked through a symlink is rejected', async () => {
     const linkPath = path.join(root, 'launcher-link')
     await fs.symlink(baseLauncher, linkPath)
     const result = await run(linkPath, launcherArgs(fixturePath, ['--probe']))
@@ -459,7 +473,7 @@ int main(void) {
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P: allowed symlink is canonicalized to the allowlisted Chromium', async () => {
+  macTest('F2P: allowed symlink is canonicalized to the allowlisted Chromium', async () => {
     const linkPath = path.join(root, 'chromium-link')
     await fs.symlink(fixturePath, linkPath)
     const result = await run(baseLauncher, launcherArgs(linkPath, ['--probe']))
@@ -467,7 +481,7 @@ int main(void) {
     assert.equal(fixtureJson(result.stdout).argv[0], fixturePath)
   })
 
-  test('F2P: dangerous environment variables are removed and safe environment survives', async t => {
+  macTest('F2P: dangerous environment variables are removed and safe environment survives', async t => {
     const dangerous = [
       'DYLD_INSERT_LIBRARIES',
       'DYLD_LIBRARY_PATH',
@@ -487,7 +501,7 @@ int main(void) {
     t.diagnostic(`env-scrub ${JSON.stringify({ dangerousRemoved: dangerous.every(name => !record.env_names.includes(name)), safePreserved: record.env_names.includes('DSH_FIREWALL_SAFE') })}`)
   })
 
-  test('F2P: fd 0/1/2/3/4 survive and all other inherited descriptors close', async t => {
+  macTest('F2P: fd 0/1/2/3/4 survive and all other inherited descriptors close', async t => {
     const extra = await fs.open(path.join(root, 'extra-fd'), 'w+')
     try {
       const stdio = ['pipe', 'pipe', 'pipe', 'pipe', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', extra.fd]
@@ -502,21 +516,21 @@ int main(void) {
     }
   })
 
-  test('F2P negative: --helper-pid is required', async () => {
+  macTest('F2P negative: --helper-pid is required', async () => {
     const result = await run(baseLauncher, [fixturePath, '--probe'])
     assert.equal(result.code, 64)
     assert.match(result.stderr, /usage:/i)
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P negative: wrong helper parent pid is rejected', async () => {
+  macTest('F2P negative: wrong helper parent pid is rejected', async () => {
     const result = await run(baseLauncher, ['--helper-pid', String(process.pid + 1), fixturePath, '--probe'])
     assert.notEqual(result.code, 0)
     assert.match(result.stderr, /parent/i)
     assert.doesNotMatch(result.stdout, /FIXTURE_JSON=/)
   })
 
-  test('F2P: same-gid launcher exec preserves pid, argv and locks real/effective gid', async t => {
+  macTest('F2P: same-gid launcher exec preserves pid, argv and locks real/effective gid', async t => {
     const running = spawnCollect(baseLauncher, launcherArgs(fixturePath, ['--probe', 'argument with spaces']))
     t.after(() => stopProcessGroup(running.child))
     const result = await running.completion
@@ -534,7 +548,7 @@ int main(void) {
     await waitFor(async () => !(await pidAlive(record.pid)), 3_000, 'fixture natural exit')
   })
 
-  test('F2P: gidcheck --self --json reports real/effective/saved uid and gid', async t => {
+  macTest('F2P: gidcheck --self --json reports real/effective/saved uid and gid', async t => {
     const result = await run(gidcheck, ['--self', '--json'])
     assert.equal(result.code, 0, result.stderr)
     const report = JSON.parse(result.stdout)
@@ -549,7 +563,7 @@ int main(void) {
     t.diagnostic(`gidcheck-self ${JSON.stringify(report)}`)
   })
 
-  test('F2P: gidcheck enumerates root, child and grandchild with stable JSON schema', async t => {
+  macTest('F2P: gidcheck enumerates root, child and grandchild with stable JSON schema', async t => {
     const running = spawnCollect(fixturePath, ['--fork-tree'], { detached: true })
     t.after(() => stopProcessGroup(running.child))
     await waitFor(() => ['TREE_ROOT=', 'TREE_CHILD=', 'TREE_GRAND='].every(marker => running.stdout.includes(marker)), 5_000, 'complete fixture tree')
@@ -581,7 +595,7 @@ int main(void) {
     }
   })
 
-  test('F2P negative: gidcheck reports every tree member and fails on gid mismatch', async t => {
+  macTest('F2P negative: gidcheck reports every tree member and fails on gid mismatch', async t => {
     const running = spawnCollect(fixturePath, ['--fork-tree'], { detached: true })
     t.after(() => stopProcessGroup(running.child))
     await waitFor(() => ['TREE_ROOT=', 'TREE_CHILD=', 'TREE_GRAND='].every(marker => running.stdout.includes(marker)), 5_000, 'complete fixture tree')
@@ -597,7 +611,7 @@ int main(void) {
     await stopProcessGroup(running.child)
   })
 
-  test('F2P: gidcheck --gid reports matching processes and fails while the fixture tree is alive', async t => {
+  macTest('F2P: gidcheck --gid reports matching processes and fails while the fixture tree is alive', async t => {
     const running = spawnCollect(fixturePath, ['--fork-tree'], { detached: true })
     t.after(() => stopProcessGroup(running.child))
     await waitFor(() => ['TREE_ROOT=', 'TREE_CHILD=', 'TREE_GRAND='].every(marker => running.stdout.includes(marker)), 5_000, 'complete fixture tree')
@@ -615,7 +629,7 @@ int main(void) {
     await stopProcessGroup(running.child)
   })
 
-  test('F2P: gidcheck --gid succeeds only when no process and no unverifiable pid remain', async () => {
+  macTest('F2P: gidcheck --gid succeeds only when no process and no unverifiable pid remain', async () => {
     const result = await run(gidcheck, ['--gid', '42000', '--json'])
     const report = JSON.parse(result.stdout)
     assert.equal(report.expected_gid, 42000)
@@ -631,7 +645,7 @@ int main(void) {
     }
   })
 
-  test('F2P negative: gidcheck fails when root pid is missing', async () => {
+  macTest('F2P negative: gidcheck fails when root pid is missing', async () => {
     const result = await run(gidcheck, ['--root-pid', '99999999', '--expected-gid', String(process.getgid()), '--json'])
     assert.equal(result.code, 65)
     const report = JSON.parse(result.stdout)
@@ -639,7 +653,7 @@ int main(void) {
     assert.match(report.error, /root|missing|not found/i)
   })
 
-  test('F2P negative: gidcheck rejects invalid CLI with usage exit 64', async () => {
+  macTest('F2P negative: gidcheck rejects invalid CLI with usage exit 64', async () => {
     const result = await run(gidcheck, [])
     assert.equal(result.code, 64)
     assert.match(result.stderr, /usage:/i)

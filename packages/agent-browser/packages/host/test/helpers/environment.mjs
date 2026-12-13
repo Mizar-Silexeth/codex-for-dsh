@@ -265,3 +265,49 @@ export function python3Available() {
     return Promise.resolve(false)
   }
 }
+
+/**
+ * The macOS kernel-firewall toolchain is a macOS-ONLY product surface, and the
+ * docs say so: `docs/research/firewall-slot-core.md` specifies `/usr/bin/shlock`
+ * for the maintenance lock and `gidcheck`/launcher as setgid C tools built with
+ * `-mmacosx-version-min`; `docs/research/firewall-architecture-20261209.md`
+ * requires a macOS/pfctl preflight. On Linux none of that exists, so the suites
+ * that exercise it have nothing to prove there.
+ *
+ * Why this predicate exists at all: until run 49090512639 the ubuntu legs never
+ * got past "Install Chromium", so nobody had ever SEEN these suites run on
+ * Linux. Once the image was pinned they ran and produced 32 failures across
+ * three groups, all of them environment absence rather than product behaviour:
+ *   24x `helper/test-firewall-tools.mjs` — clang rejects
+ *       `-mmacosx-version-min=13.0` ("argument unused ... [-Werror]");
+ *    7x `test/firewall-slots.test.mjs`    — `spawn /usr/bin/shlock ENOENT`
+ *       (that binary is userland-INN/macOS, not Linux);
+ *    1x `test/sandbox-launch.test.mjs`    — UNSUPPORTED_PLATFORM, the helper
+ *       itself declares "Sandbox launch helper currently supports macOS only".
+ *
+ * Returns a reason string when the toolchain is absent, or null when it is
+ * present (so macOS keeps running every one of these tests unskipped).
+ */
+export function firewallToolchainSkipReason() {
+  if (process.platform === 'darwin') return null
+  return `macOS kernel-firewall toolchain is not available on ${process.platform} `
+    + '(requires /usr/bin/shlock, pfctl, and clang with -mmacosx-version-min)'
+}
+
+/**
+ * Narrower sibling for the seven `firewall-slots` tests that drive the REAL
+ * default maintenance lock (`createFirewallLockBackend({ ... })` without an
+ * injected `maintenanceLock`), which shells out to `/usr/bin/shlock`
+ * (`src/firewall-slots.js:332`). That binary is macOS/INN userland and is
+ * absent on Linux (`spawn /usr/bin/shlock ENOENT`, run 49090512639).
+ *
+ * Deliberately NOT the same predicate as the toolchain gate: the rest of
+ * firewall-slots.test.mjs exercises manifest validation, pf-rule rendering and
+ * injected lock backends — ordinary portable logic that must keep running on
+ * every platform rather than being skipped wholesale.
+ */
+export function firewallLockSkipReason() {
+  if (process.platform === 'darwin') return null
+  return '/usr/bin/shlock is unavailable on '
+    + `${process.platform} (the default firewall maintenance lock spawns it)`
+}

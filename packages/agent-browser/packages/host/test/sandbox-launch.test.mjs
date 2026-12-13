@@ -833,7 +833,7 @@ test('F2P: persistent ps failure degrades to unknown so cleanup retains the runt
   assert.equal(calls, 3, 'must attempt exactly the configured number of times')
 })
 
-test('F2P: transient ps failure during cleanup still reaps our chromium (no false CLEANUP_INCOMPLETE)', async () => {
+gatedTest('F2P: transient ps failure during cleanup still reaps our chromium (no false CLEANUP_INCOMPLETE)', async () => {
   const module = await api()
   const context = await module.createLaunch(await baseOptions())
   // A live foreign sleep standing in for "our helper pid" so we can verify

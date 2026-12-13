@@ -12,6 +12,26 @@ import {
   renderPfRules,
   validateFirewallManifest,
 } from '../src/firewall-slots.js'
+import { firewallLockSkipReason } from './helpers/environment.mjs'
+
+// Exactly seven tests below drive the REAL default maintenance lock, which
+// spawns /usr/bin/shlock — a binary that exists on macOS (and INN) but not on
+// a Linux runner (run 49090512639: `spawn /usr/bin/shlock ENOENT`). Everything
+// else in this file uses an injected lock backend and stays portable, so it
+// keeps running on every platform. These seven print the reason and skip only
+// where the binary is genuinely absent; on macOS nothing changes.
+const realShlockSkipReason = firewallLockSkipReason()
+function realShlockTest(name, optionsOrFn, maybeFn) {
+  const [options, fn] = typeof optionsOrFn === 'function' ? [{}, optionsOrFn] : [optionsOrFn, maybeFn]
+  return test(name, options, async t => {
+    if (realShlockSkipReason) {
+      t.diagnostic(`SKIP ${name}: ${realShlockSkipReason}`)
+      t.skip(realShlockSkipReason)
+      return
+    }
+    return fn(t)
+  })
+}
 
 const ROOT = '/usr/local/libexec/dsh-agent-browser'
 const MANIFEST_PATH = path.join(ROOT, 'manifest.json')
@@ -312,7 +332,7 @@ test('file lock backend writes owner.json and rejects a second live owner', asyn
   await assert.rejects(fs.stat(path.join(root, 'ab-00.lock')), { code: 'ENOENT' })
 })
 
-test('file lock backend reclaims a stale lock only after PID death and metadata confirmation', async t => {
+realShlockTest('file lock backend reclaims a stale lock only after PID death and metadata confirmation', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-lock-stale-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const firstToken = '11111111-1111-4111-8111-111111111111'
@@ -347,7 +367,7 @@ test('file lock backend refuses to reclaim corrupt or path-mismatched owner meta
   }
 })
 
-test('file lock backend refuses stale reclaim when gid canReclaim fails closed', async t => {
+realShlockTest('file lock backend refuses stale reclaim when gid canReclaim fails closed', async t => {
   for (const mode of ['false', 'throw']) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-lock-gid-'))
     t.after(() => fs.rm(root, { recursive: true, force: true }))
@@ -430,7 +450,7 @@ test('allocator verifies installation identity before executing gidcheck for rec
   assert.equal(executions, 0)
 })
 
-test('file lock backend serializes two concurrent stale reclaimers', async t => {
+realShlockTest('file lock backend serializes two concurrent stale reclaimers', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-lock-race-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const lockPath = path.join(root, 'ab-00.lock')
@@ -485,7 +505,7 @@ test('file lock backend serializes two concurrent stale reclaimers', async t => 
   assert.equal([firstOutcome, secondOutcome].filter(value => value === 'acquired').length, 1)
 })
 
-test('file lock backend cleans dead reclaim guards and keeps live guards', async t => {
+realShlockTest('file lock backend cleans dead reclaim guards and keeps live guards', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-guard-cleanup-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   for (const [slotId, pid, token] of [['ab-00', 111, DEAD_TOKEN], ['ab-01', 222, LIVE_TOKEN]]) {
@@ -507,7 +527,7 @@ test('file lock backend cleans dead reclaim guards and keeps live guards', async
   assert.equal((await fs.stat(path.join(root, 'ab-01.reclaim'))).isDirectory(), true)
 })
 
-test('cleanupStaleFirewallReclaimGuards uses manifest gidcheck before removing a dead guard', async t => {
+realShlockTest('cleanupStaleFirewallReclaimGuards uses manifest gidcheck before removing a dead guard', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-guard-command-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const guardPath = path.join(root, 'ab-00.reclaim')
@@ -553,7 +573,7 @@ test('file lock backend refuses guard cleanup when the gid is not clear', async 
   assert.equal((await fs.stat(guardPath)).isDirectory(), true)
 })
 
-test('file lock backend refuses to clean a corrupt reclaim guard', async t => {
+realShlockTest('file lock backend refuses to clean a corrupt reclaim guard', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-guard-corrupt-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const guardPath = path.join(root, 'ab-00.reclaim')
@@ -591,7 +611,7 @@ test('file lock backend cleanup serializes behind the maintenance guard', async 
   assert.equal((await fs.stat(guardPath)).isDirectory(), true)
 })
 
-test('file lock backend cleanup recovers empty and dead-owner maintenance guards', async t => {
+realShlockTest('file lock backend cleanup recovers empty and dead-owner maintenance guards', async t => {
   for (const mode of ['empty', 'dead']) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-browser-firewall-maintenance-recovery-'))
     t.after(() => fs.rm(root, { recursive: true, force: true }))
