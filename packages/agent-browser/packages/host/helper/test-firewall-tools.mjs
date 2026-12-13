@@ -276,6 +276,12 @@ function treePids(stdout) {
 }
 
 before(async () => {
+  // The compiled-fixture build below is macOS-only (clang rejects
+  // -mmacosx-version-min on Linux), and a `before` hook runs BEFORE any test
+  // body can decline, so gating only the test bodies still failed 24 tests
+  // (run 49091721978). Skip the build here instead; each gated body then
+  // reports the reason itself.
+  if (firewallToolchainSkipReason()) return
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-ab-firewall-tools-'))
   await fs.chmod(root, 0o700)
   for (const source of [launcherSource, gidcheckSource, buildScript]) await fs.access(source)
