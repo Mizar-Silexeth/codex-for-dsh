@@ -265,9 +265,16 @@ export class ChromiumProcess {
       // what Chromium said, so the failure is diagnosable from the CI log
       // instead of requiring a reproduction on the runner.
       if (this.stderrTail && !error.details?.stderrTail) {
-        const detail = this.stderrTail.slice(-2000)
-        error.details = { ...(error.details ?? {}), stderrTail: detail }
-        error.message = `${error.message} — Chromium stderr: ${detail.replace(/\s+/gu, ' ').trim().slice(0, 600)}`
+        // stderrTail keeps the LAST 8 KiB, and a Linux Chromium start-up crash
+        // emits a backtrace hundreds of frames long — so the tail alone is
+        // nothing but "#37 0x... (/lib/...)" and hides the one line that says
+        // why. Report the FIRST lines (the reason: "No usable sandbox",
+        // missing library, a FATAL: line) and keep the tail in details for
+        // anyone who wants the full stack.
+        const raw = this.stderrTail
+        const head = raw.slice(0, 2000).replace(/\s+/gu, ' ').trim().slice(0, 600)
+        error.details = { ...(error.details ?? {}), stderrTail: raw.slice(-4000), stderrHead: raw.slice(0, 2000) }
+        error.message = `${error.message} — Chromium stderr (first lines): ${head}`
       }
       throw error
     }
