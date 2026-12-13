@@ -30,6 +30,30 @@ import {
 const TEMPLATE = await fs.readFile(new URL('../manifest.template.json', import.meta.url), 'utf8')
 const CLI = new URL('../native-messaging.mjs', import.meta.url)
 const ID_A = 'a'.repeat(32)
+
+// The native-messaging installer is macOS-ONLY by product design: lib.mjs
+// assertMacOS() throws InstallerError('UNSUPPORTED_PLATFORM', 'This installer
+// supports macOS only; ...') and release/lib.mjs marks the same gate BLOCKED.
+// Nineteen tests here drive installManifest/uninstallManifest/the CLI and so
+// cannot pass on a Linux runner (run 49092859726: 19 fail, all
+// UNSUPPORTED_PLATFORM). The remaining pure-function tests (path matrix,
+// renderManifest, parseExtensionIdsFile, release-manifest pinning) are
+// platform-agnostic and MUST keep running everywhere, so this gate is applied
+// per test body, never to the whole file.
+const installerPlatformSkipReason = process.platform === 'darwin'
+  ? null
+  : `native-messaging installer is macOS-only (assertMacOS); platform is ${process.platform}`
+function macInstallTest(name, optionsOrFn, maybeFn) {
+  const [options, fn] = typeof optionsOrFn === 'function' ? [{}, optionsOrFn] : [optionsOrFn, maybeFn]
+  return test(name, options, async t => {
+    if (installerPlatformSkipReason) {
+      t.diagnostic(`SKIP ${name}: ${installerPlatformSkipReason}`)
+      t.skip(installerPlatformSkipReason)
+      return
+    }
+    return fn(t)
+  })
+}
 const ID_B = 'b'.repeat(32)
 
 async function tempHome(t) {
@@ -139,7 +163,7 @@ test('release manifests pin exact host paths, SHA-256, Team ID, and schema', asy
   assert.throws(() => releaseHostFor(parsed, 'edge'), { code: 'RELEASE_HOST_MISSING' })
 })
 
-test('production install fails closed without a release manifest and writes nothing', async t => {
+macInstallTest('production install fails closed without a release manifest and writes nothing', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -151,7 +175,7 @@ test('production install fails closed without a release manifest and writes noth
   await assert.rejects(fs.stat(path.dirname(manifestPath)), { code: 'ENOENT' })
 })
 
-test('production install rejects a host path not pinned by the release manifest', async t => {
+macInstallTest('production install rejects a host path not pinned by the release manifest', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const pinnedPath = path.join(home, 'different-host')
@@ -167,7 +191,7 @@ test('production install rejects a host path not pinned by the release manifest'
   await assert.rejects(fs.stat(manifestPathFor('chrome', home)), { code: 'ENOENT' })
 })
 
-test('production install rejects SHA-256 mismatch before invoking signature tools', async t => {
+macInstallTest('production install rejects SHA-256 mismatch before invoking signature tools', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const releaseManifest = parseReleaseManifest(JSON.stringify({
@@ -196,7 +220,7 @@ test('production install rejects SHA-256 mismatch before invoking signature tool
   await assert.rejects(fs.stat(manifestPathFor('chrome', home)), { code: 'ENOENT' })
 })
 
-test('production admission requires matching Team ID and notarization', async t => {
+macInstallTest('production admission requires matching Team ID and notarization', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const sha256 = await sha256File(hostPath)
@@ -254,7 +278,7 @@ test('production admission requires matching Team ID and notarization', async t 
   assert.equal(admitted.notarized, true)
 })
 
-test('local-only trust accepts only a valid ad-hoc signature and records a permanent warning', async t => {
+macInstallTest('local-only trust accepts only a valid ad-hoc signature and records a permanent warning', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const runner = ({ signature = 'adhoc', teamId = 'not set', verifyFails = false } = {}) => async (file, args) => {
@@ -308,7 +332,7 @@ test('local-only trust accepts only a valid ad-hoc signature and records a perma
   assert.deepEqual(teamBound.errors, ['AD_HOC_TEAM_ID_FORBIDDEN'])
 })
 
-test('local-only trust is explicit and cannot be combined with production or unsigned bypass', async t => {
+macInstallTest('local-only trust is explicit and cannot be combined with production or unsigned bypass', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const releaseManifest = parseReleaseManifest(JSON.stringify({
@@ -342,7 +366,7 @@ test('local-only trust is explicit and cannot be combined with production or uns
   await assert.rejects(fs.stat(manifestPathFor('chrome', home)), { code: 'ENOENT' })
 })
 
-test('production install succeeds only after full admission and records evidence', async t => {
+macInstallTest('production install succeeds only after full admission and records evidence', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const sha256 = await sha256File(hostPath)
@@ -367,7 +391,7 @@ test('production install succeeds only after full admission and records evidence
   assert.equal(installed.admission.notarized, true)
 })
 
-test('uninstall refuses foreign, wrong-ID, and wrong-path manifests without deleting them', async t => {
+macInstallTest('uninstall refuses foreign, wrong-ID, and wrong-path manifests without deleting them', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -421,7 +445,7 @@ test('root workspace and root verification scripts include installer', async () 
   assert.match(rootPackage.scripts.check, /dsh-browser-installer run check/)
 })
 
-test('dry-run install and check are read-only', async t => {
+macInstallTest('dry-run install and check are read-only', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -438,7 +462,7 @@ test('dry-run install and check are read-only', async t => {
   await assert.rejects(fs.stat(manifestPath), { code: 'ENOENT' })
 })
 
-test('real install writes only the user manifest with mode 0600 and is idempotent', async t => {
+macInstallTest('real install writes only the user manifest with mode 0600 and is idempotent', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -468,7 +492,7 @@ test('real install writes only the user manifest with mode 0600 and is idempoten
   assert.deepEqual(after, before)
 })
 
-test('replacement backs up the exact old manifest before atomic install', async t => {
+macInstallTest('replacement backs up the exact old manifest before atomic install', async t => {
   const home = await tempHome(t)
   const firstHost = await makeHost(home, 'host-one')
   const secondHost = await makeHost(home, 'host-two')
@@ -485,7 +509,7 @@ test('replacement backs up the exact old manifest before atomic install', async 
   assert.ok(!leftovers.some(name => name.includes('.tmp-')))
 })
 
-test('post-rename failure restores the previous manifest and keeps the backup', async t => {
+macInstallTest('post-rename failure restores the previous manifest and keeps the backup', async t => {
   const home = await tempHome(t)
   const firstHost = await makeHost(home, 'host-one')
   const secondHost = await makeHost(home, 'host-two')
@@ -516,7 +540,7 @@ test('post-rename failure restores the previous manifest and keeps the backup', 
   assert.ok(!entries.some(name => name.includes('.tmp-')))
 })
 
-test('backup failure prevents replacement', async t => {
+macInstallTest('backup failure prevents replacement', async t => {
   const home = await tempHome(t)
   const firstHost = await makeHost(home, 'host-one')
   const secondHost = await makeHost(home, 'host-two')
@@ -541,7 +565,7 @@ test('backup failure prevents replacement', async t => {
   assert.deepEqual(await fs.readFile(manifestPath), oldBytes)
 })
 
-test('uninstall backs up, removes only its manifest, and supports dry-run/check', async t => {
+macInstallTest('uninstall backs up, removes only its manifest, and supports dry-run/check', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -565,7 +589,7 @@ test('uninstall backs up, removes only its manifest, and supports dry-run/check'
   assert.equal(checkAfter.status, 'ok')
 })
 
-test('symlinked manifest paths are refused without touching the target', async t => {
+macInstallTest('symlinked manifest paths are refused without touching the target', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -581,7 +605,7 @@ test('symlinked manifest paths are refused without touching the target', async t
   assert.equal(await fs.readFile(outside, 'utf8'), '{"outside":true}\n')
 })
 
-test('an existing installer lock fails closed instead of racing', async t => {
+macInstallTest('an existing installer lock fails closed instead of racing', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -594,7 +618,7 @@ test('an existing installer lock fails closed instead of racing', async t => {
   assert.equal(JSON.parse(await fs.readFile(lockPath, 'utf8')).token, 'other')
 })
 
-test('CLI dry-run, check, install, status, and uninstall preserve read-only boundaries', async t => {
+macInstallTest('CLI dry-run, check, install, status, and uninstall preserve read-only boundaries', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -633,7 +657,7 @@ test('CLI dry-run, check, install, status, and uninstall preserve read-only boun
   await assert.rejects(fs.stat(manifestPath), { code: 'ENOENT' })
 })
 
-test('CLI rejects production install without admission and refuses foreign uninstall', async t => {
+macInstallTest('CLI rejects production install without admission and refuses foreign uninstall', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const manifestPath = manifestPathFor('chrome', home)
@@ -679,7 +703,7 @@ test('CLI rejects production install without admission and refuses foreign unins
   assert.deepEqual(await fs.readFile(manifestPath), foreignBytes)
 })
 
-test('CLI installs all six browsers with independent build-time IDs', async t => {
+macInstallTest('CLI installs all six browsers with independent build-time IDs', async t => {
   const home = await tempHome(t)
   const hostPath = await makeHost(home)
   const ids = Object.fromEntries(BROWSER_NAMES.map((browser, index) => [browser, String.fromCharCode(97 + index).repeat(32)]))
