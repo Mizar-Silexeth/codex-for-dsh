@@ -89,7 +89,23 @@ async function runtimeHost(t, agents, extra = {}) {
   await host.init()
   t.after(async () => {
     await host.dispose().catch(() => {})
-    await fs.rm(root, { recursive: true, force: true })
+    // The browser's profile is Chromium's own working directory, and dispose()
+    // returning does not mean Chromium stopped touching it: on Linux the child
+    // is still flushing leveldb/`Default/Sessions` while we recurse, and a
+    // recursive remove can then throw ENOTEMPTY mid-walk (run 49096003465: AB-3,
+    // AB-4, AB-7, AB-11 red with
+    // `ENOTEMPTY ... /profile/<hash>/Default/Sessions`). Retry with a short
+    // backoff instead of failing the TEST for a scratch-directory teardown; a
+    // genuinely stuck directory still fails after the bounded attempts.
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      try {
+        await fs.rm(root, { recursive: true, force: true })
+        return
+      } catch (error) {
+        if (attempt === 5 || !['ENOTEMPTY', 'EBUSY', 'ENOENT'].includes(error.code)) throw error
+        await sleep(100 * attempt)
+      }
+    }
   })
   return { host, root }
 }
