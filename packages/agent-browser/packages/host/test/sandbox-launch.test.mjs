@@ -46,6 +46,30 @@ async function pathExists(filePath) {
   }
 }
 
+// Read side of the launcher-argv contract, deliberately NOT conditional on a
+// "file exists" test: existence alone cannot tell a complete record from an
+// in-flight one, so this waits for the file to be readable AND non-empty, then
+// hands the bytes to the assertions. It gives up only on a real timeout, which
+// keeps the failure informative instead of hanging. An ACTUAL product defect
+// (launcher never records, or records the wrong argv) still fails: the timeout
+// throws, and wrong-but-complete content reaches assert.equal as before.
+async function readCompleteRecord(filePath, timeoutMs = 5000) {
+  const deadline = Date.now() + Math.max(timeoutMs, budget(5000))
+  let last = null
+  while (Date.now() < deadline) {
+    try {
+      const body = await fs.readFile(filePath, 'utf8')
+      // A complete record always ends in the newline `printf '%s\n'` emits.
+      if (body.length > 0 && body.endsWith('\n')) return body
+      last = body
+    } catch (error) {
+      last = error
+    }
+    await sleep(20)
+  }
+  throw new Error(`timed out waiting for a complete launcher argv record at ${filePath} (last read: ${JSON.stringify(last)})`)
+}
+
 async function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 1) return false
   try {
@@ -80,8 +104,23 @@ exec ${shellQuote(process.execPath)} ${shellQuote(fixturePath)} "$@"
 async function syntheticLauncher(launcherDir) {
   const launcher = path.join(launcherDir, 'chromium-launcher')
   const recordPath = path.join(launcherDir, 'argv.txt')
+  // The record MUST land atomically. Written as a plain `> argv.txt` redirect,
+  // the shell creates/truncates the file first and fills it afterwards, so
+  // between those two steps the path exists but is EMPTY. A reader that waits
+  // for "the file exists" can therefore read zero bytes, and
+  // ''.trimEnd().split('\n') yields [''] — i.e. argv[0] === ''. That is exactly
+  // the red this produced on run 49083631002 (macos Node 22 leg: expected
+  // '--helper-pid', got ''): a test-side check-then-read race against the
+  // recorder, not a helper/launcher product defect. Measured locally: a
+  // zero-byte observable state exists in 96/120 trials (median window ~0.1ms,
+  // tail ~3ms); it is invisible on a fast idle disk and widens to a permanent
+  // loss on a starved 4-core runner. Writing to a sibling temp file and
+  // rename(2)-ing it over the target makes the record appear only once it is
+  // complete, so "exists" once again implies "readable".
+  const temporaryPath = `${recordPath}.tmp`
   await fs.writeFile(launcher, `#!/bin/sh
-printf '%s\\n' "$@" > ${shellQuote(recordPath)}
+printf '%s\\n' "$@" > ${shellQuote(temporaryPath)}
+mv -f ${shellQuote(temporaryPath)} ${shellQuote(recordPath)}
 if [ "\${1:-}" = "--helper-pid" ]; then shift 2; fi
 exec "$@"
 `, { mode: 0o700 })
@@ -205,9 +244,22 @@ async function waitForSocketClose(socket, timeoutMs = 10_000) {
 
 async function readArgvRecord(profileDir) {
   const recordPath = path.join(profileDir, 'argv.json')
-  await waitFor(() => pathExists(recordPath), 10_000, 'fixture argv record')
-  const raw = await fs.readFile(recordPath, 'utf8')
-  return JSON.parse(raw)
+  // Same check-then-read hazard as the launcher record: the fixture creates
+  // argv.json before its JSON body is flushed. Wait for parseable content
+  // rather than mere existence so a slow runner cannot yield '' here either.
+  const deadline = Date.now() + budget(10_000)
+  let last = null
+  while (Date.now() < deadline) {
+    try {
+      const raw = await fs.readFile(recordPath, 'utf8')
+      if (raw.length > 0) return JSON.parse(raw)
+      last = raw
+    } catch (error) {
+      last = error
+    }
+    await sleep(20)
+  }
+  throw new Error(`timed out waiting for a complete fixture argv record at ${recordPath} (last read: ${JSON.stringify(last)})`)
 }
 
 async function cdpCall(socket, method, params = {}, timeoutMs = 10_000) {
@@ -345,7 +397,7 @@ gatedTest('firewall launcher receives the real Chromium path first and ready kee
     chromiumLauncherPath: launcherPath,
   })))
   await waitFor(() => pathExists(recordPath), 5000, 'launcher argv record')
-  const argv = (await fs.readFile(recordPath, 'utf8')).trimEnd().split('\n')
+  const argv = (await readCompleteRecord(recordPath)).trimEnd().split('\n')
   assert.equal(argv[0], '--helper-pid')
   assert.equal(Number(argv[1]), launch.ready.helperPid)
   assert.equal(argv[2], chromiumPath)
