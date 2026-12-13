@@ -14,14 +14,13 @@ const Artifact = await import(artifactModule)
 test('production Tools export contains AB-020 fixes', async () => {
   const source = await fs.readFile(new URL('../dist/index-final.js', import.meta.url), 'utf8')
   const rootPackage = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8')) as { version?: string; scripts?: Record<string, string> }
-  // Version floor by shape + floor (see host-side exported-artifact.test.mjs for the rationale;
-  // the two are kept in sync). Digit-wise compare — a concatenated-number compare would let
-  // 0.1.99 pass as ">= 0.2.12", the exact false green caught during authoring.
-  const MIN_VERSION = [0, 2, 12]
-  assert.match(rootPackage.version ?? '', /^\d+\.\d+\.\d+$/u, `root package.json version must be a plain numeric semver, got ${rootPackage.version}`)
+  // 版本口径与 host 侧 exported-artifact.test.mjs 同步改造（2026-12-13 B2）：
+  // 字面量 '0.2.8' 每次 bump 必红（接手态 0.2.11 下这根就已经红），改判"形态 + 下限"。
+  const MIN_VERSION = [0, 2, 13]
+  assert.match(rootPackage.version ?? '', /^\d+\.\d+\.\d+$/u, `root package.json version 必须是纯数字 semver，实得 ${rootPackage.version}`)
   const versionParts = (rootPackage.version as string).split('.').map(Number)
-  const versionCmp = versionParts.reduce((acc, part, index) => (acc !== 0 ? acc : part - MIN_VERSION[index]), 0)
-  assert.ok(versionCmp >= 0, `root version ${rootPackage.version} is below the 0.2.12 floor`)
+  const versionCmp = versionParts.reduce((acc, part, index) => acc !== 0 ? acc : part - MIN_VERSION[index], 0)
+  assert.ok(versionCmp >= 0, `root version ${rootPackage.version} 低于本轮合入下限 0.2.13`)
   assert.equal(rootPackage.scripts?.prepack, 'npm run build && npm run check')
   const hostSource = await fs.readFile(new URL('../../host/index-final.js', import.meta.url), 'utf8')
   assert.match(hostSource, /FIREWALL_UNAVAILABLE/u)

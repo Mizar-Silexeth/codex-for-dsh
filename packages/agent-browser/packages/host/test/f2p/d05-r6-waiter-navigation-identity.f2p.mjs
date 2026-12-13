@@ -1,24 +1,8 @@
 /**
- * F2P 杆（f2p 目录＝实现待解冻语义；转正由 lead/维护者另行执行）
- *
- * 依据（对齐目标的等待账本，列级直证；锚点自检件在战役侧）：
- *   样本 browser-service.mjs
- *     · UA 账本类          L4669@35036   字段清单 L4669@35128
- *     · trigger() 帧归属     L4669@35667   trigger_target 三态写回 L4669@36064
- *     · x6 并行容器 deferred  L4669@33812   白名单回抄 7 项 L4669@34176   join 时刻 L4669@34376
- *     · blocked 三份账        L4669@34870（键名起点 L4669@34567）
- *     · predictShortcut 影子  定义 L4669@38245 / 唯一赋值 L4669@38336 / 键名 L4669@39580
- *   （靶与列号复跑件在战役侧，不随本仓发货）
- *
- * 对照的 DSH 现件（只读摘录，行号以当时现件为准）：
- *   service.js:1523  waitForEvent(session, method, timeoutMs, signal)
- *   service.js:1537  waiter = { method, resolve, reject, cleanup, timer }      ← 没有导航身份、没有帧身份
- *   service.js:1892  settleWaiters(session, method)  形参只有 (session, method)  ← 结算时"是哪个事件/哪个帧"已被丢弃
- *   service.js:1893  matched = waiters.filter(w => w.method === method)          ← 一锅端全部同名 waiter
- *   service.js:1898  waiter.resolve(undefined)                                   ← 交回空值
- *   service.js:1168  session.activeNavigation = { source, epoch }                ← DSH **已有** epoch 概念，只是没传到 waiter 上
- *
- * 两根杆现在必须**全红**；红的理由是"能力缺失"，不是"行为选错"——见每根杆的断言文案。
+ * R6 waiter navigation identity: concurrent waits must settle independently.
+ * Contract under test: a terminal event belongs to target, other, or unknown;
+ * only target/unknown may settle, while other keeps its own timeout and abort.
+ * Offline test: imports production source but never starts a browser.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -67,10 +51,15 @@ test('R6 waiter 必须带导航身份（DSH 已有 epoch，却没传给 waiter�
 
   assert.equal((await settled(first)).state, 'resolved', '第一条应被这次事件满足')
   const two = await settled(second)
-  assert.ok(two.state === 'pending' || (two.value && two.value.epoch !== 1),
+  // ⚑ 2026-12-13（S 线 0.2.13）收紧：这一行原先是
+  //     `two.state === 'pending' || (two.value && two.value.epoch !== 1)`
+  //   —— 后半截让本杆在**旧实现**下也通过：旧 settleWaiters 一锅端时，第二条被 resolve 出
+  //   来的 detail.epoch 恰好是 2（它自己登记的 epoch），于是 `epoch !== 1` 成立 ⇒ **假绿**。
+  //   实测：0.2.12 代码 + 旧断言 = pass；0.2.12 代码 + 本断言 = fail。故收紧为"必须仍在等待"。
+  assert.equal(two.state, 'pending',
     `第二条（epoch=2）被 epoch=1 的那一次事件直接放行了，state=${two.state}`
-    + '：现件 settleWaiters 按 method 一锅端（service.js:1893），waiter 内不存 epoch（1537）。'
-    + '对齐目标并行时把两笔账拆开结算（锚点登记在战役侧），'
+    + '：旧件 settleWaiters 按 method 一锅端，waiter 内不存 epoch 身份。'
+    + 'Codex 1204 并行时用 x6 容器 + deferred/join 两笔账拆开（S1204 L4669@33812/@34376），'
     + '并且只按 7 项白名单回抄（L4669@34176），不会让一次事件同时结掉两笔不同身份的等待。'
-    + '⇒ 本杆钉的是"身份缺失"这个能力面；若维护者判定"同名等待本就该一锅端"，则该判据要在 ALIGNMENT 里显式写下并关掉本杆，不许留成静默分歧')
+    + '⇒ 本杆钉的是"逐个结清"这个行为面；若主人判定"同名等待本就该一锅端"，则该判据要在 ALIGNMENT 里显式写下并关掉本杆，不许留成静默分歧')
 })

@@ -5,19 +5,19 @@
 
 **对账项 38：HIT 38 / MISS 0。**
 
-测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `2749959`，2026-12-13T04:12:11.959Z 实测）：**tests 620 / pass 619 / fail 0 / skipped 1**。
+测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `b219072`，2026-12-13T11:50:10.356Z 实测）：**tests 636 / pass 635 / fail 0 / skipped 1**。
 
 | # | 文档来源 | 文档声称 | 代码真值 | 判定 | 证据 |
 |---|---|---|---|---|---|
-| 1 | README.md | firewallMode (L25 security-layer claim) = `required` | `required` | **HIT** | README.md:25 vs cordis.patch.yml:17 |
-| 2 | README.md | firewallMode (L63 quick-start note) = `required` | `required` | **HIT** | README.md:63 vs cordis.patch.yml:17 |
-| 3 | README.md | firewallMode (L74 config table Default cell) = `required` | `required` | **HIT** | README.md:74 vs cordis.patch.yml:17 |
+| 1 | README.md | firewallMode (security-layer claim) = `required` | `required` | **HIT** | README.md:26 vs cordis.patch.yml:17 |
+| 2 | README.md | firewallMode (quick-start note) = `required` | `required` | **HIT** | README.md:65 vs cordis.patch.yml:17 |
+| 3 | README.md | firewallMode (config table Default cell) = `required` | `required` | **HIT** | README.md:76 vs cordis.patch.yml:17 |
 | 4 | (code↔code) | Schema default vs shipped patch | `required` | **HIT** | index.js:30 ↔ cordis.patch.yml:17 |
 | 5 | README.md | best-effort escape hatch documented, not defaulted | `best-effort` mentioned | **HIT** | README explains the no-root mode while the shipped default stays `required` |
-| 6 | README.md | navigationPolicy = `policy` | `policy` | **HIT** | README.md:73; tools/src/config.ts:33 |
-| 7 | README.md | approvalLifetime = `session` | `session` | **HIT** | README.md:76; tools/src/config.ts:34 |
-| 8 | README.md | blockPrivateNetwork = `true` | `true` | **HIT** | README.md:75; index.js .default(true) |
-| 9 | README.md | egressProxy = `true` | `true` | **HIT** | README.md:75; index.js .default(true) |
+| 6 | README.md | navigationPolicy = `policy` | `policy` | **HIT** | README config table row navigationPolicy |
+| 7 | README.md | approvalLifetime = `session` | `session` | **HIT** | README config table row approvalLifetime |
+| 8 | README.md | blockPrivateNetwork = `true` | `true` | **HIT** | README config table row blockPrivateNetwork |
+| 9 | README.md | egressProxy = `true` | `true` | **HIT** | README config table row egressProxy |
 | 10 | README.md | anchor `#method--provenance` | heading exists | **HIT** | in-page anchors checked against GitHub slug rules |
 | 11 | README.md | path `LICENSE` | exists | **HIT** | fs.existsSync(LICENSE) |
 | 12 | README.md | path `apps/cli/package.json` | DSH-install path (deliberately not in repo) | **HIT** | README describes it as a path inside a DSH install/checkout |
@@ -32,21 +32,21 @@
 | 21 | README.md | path `packages/computer-use/README.md` | exists | **HIT** | fs.existsSync(packages/computer-use/README.md) |
 | 22 | README.md | path `packages/computer-use/THIRD_PARTY_NOTICES.md` | exists | **HIT** | fs.existsSync(packages/computer-use/THIRD_PARTY_NOTICES.md) |
 | 23 | README.md | path `packages/computer-use/tests/codex-cua-integration.test.mjs` | exists | **HIT** | fs.existsSync(packages/computer-use/tests/codex-cua-integration.test.mjs) |
-| 24 | (code↔code) | version root package.json | `0.2.12` | **HIT** | all five manifests must share one release-train version |
-| 25 | (code↔code) | version agent-browser | `0.2.12` | **HIT** | all five manifests must share one release-train version |
-| 26 | (code↔code) | version computer-use | `0.2.12` | **HIT** | all five manifests must share one release-train version |
-| 27 | (code↔code) | version browser-bridge | `0.2.12` | **HIT** | all five manifests must share one release-train version |
-| 28 | (code↔code) | version bridge-bundle | `0.2.12` | **HIT** | all five manifests must share one release-train version |
+| 24 | (code↔code) | version root package.json | `0.2.13` | **HIT** | all five manifests must share one release-train version |
+| 25 | (code↔code) | version agent-browser | `0.2.13` | **HIT** | all five manifests must share one release-train version |
+| 26 | (code↔code) | version computer-use | `0.2.13` | **HIT** | all five manifests must share one release-train version |
+| 27 | (code↔code) | version browser-bridge | `0.2.13` | **HIT** | all five manifests must share one release-train version |
+| 28 | (code↔code) | version bridge-bundle | `0.2.13` | **HIT** | all five manifests must share one release-train version |
 | 29 | README.md | no stale `0.2.8 runtime` claim | absent | **HIT** | grep "0.2.8 runtime" in both READMEs |
-| 30 | README.md | `npm test` total = 620 | `620` | **HIT** | AUDIT-EVIDENCE/AUDIT-EVIDENCE/measured-test-counts.json totals.tests |
-| 31 | README.md | agent-browser bundle = 475 | `475` | **HIT** | tools+client+host suite totals |
+| 30 | README.md | `npm test` total = 636 | `636` | **HIT** | AUDIT-EVIDENCE/AUDIT-EVIDENCE/measured-test-counts.json totals.tests |
+| 31 | README.md | agent-browser bundle = 491 | `491` | **HIT** | tools+client+host suite totals |
 | 32 | README.md | computer-use bundle = 29 | `29` | **HIT** | computer-use node --test total |
 | 33 | README.md | browser-bridge bundles = 116 | `116` | **HIT** | bundle+contracts+provider+installer totals |
-| 34 | README.md | Host bundle = 319 | `319` | **HIT** | host node --test total |
-| 35 | README.md | client bundle = 107 | `107` | **HIT** | client node --test total |
-| 36 | README.md | tools bundle = 49 | `49` | **HIT** | tools node --test total |
-| 37 | README.md | both count lines parse to numbers | parsed | **HIT** | README.md L26 (`… unit/contract tests across this bundle …`) and the quick-start `npm test` line must keep this exact shape |
-| 38 | (measured) | recorded run has zero failures | 0 failed / 1 skipped | **HIT** | measured at commit 2749959 on 2026-12-13T04:12:11.959Z |
+| 34 | README.md | Host bundle = 328 | `328` | **HIT** | host node --test total |
+| 35 | README.md | client bundle = 109 | `109` | **HIT** | client node --test total |
+| 36 | README.md | tools bundle = 54 | `54` | **HIT** | tools node --test total |
+| 37 | README.md | both count lines parse to numbers | parsed | **HIT** | README agent-browser test-count line and quick-start `npm test` line must keep this exact shape |
+| 38 | (measured) | recorded run has zero failures | 0 failed / 1 skipped | **HIT** | measured at commit b219072 on 2026-12-13T11:50:10.356Z |
 
 ## MISS 明细
 

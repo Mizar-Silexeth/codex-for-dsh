@@ -20,16 +20,26 @@ The headline piece: a dedicated, non-focus-stealing **real Chromium page rendere
 
 - 9 agent tools: `agent_browser_open / status / snapshot / click / type / scroll / press / screenshot / request_takeover`
 - Real rendering via CDP **pipe** (no TCP debug port, no OS window, no iframe hacks — sites that forbid framing still work)
+- On-demand live frames (`agent_browser_screenshot({livePreview:true})`) with explicit no-frame failure, independent navigation-wait settlement, and offscreen-click scrolling
 - Six-field snapshot identity (`snapshotId/sessionId/targetId/generation/revision/fence`) — any staleness fails closed instead of clicking the wrong element
-- Codex-parity behaviors: handoff reasons, pre-click hit-test, buttons-bitmap input, snapshot credential redaction, 501-row truncation defense
+- Codex-parity behaviors: handoff reasons, pre-click offscreen scrolling, buttons-bitmap input, snapshot credential redaction, 501-row truncation defense
 - Security layers: exact-origin approvals, private-network block + DNS pinning, per-Session egress proxy, WebRTC script guard, ServiceWorker policy, and a root-managed per-Session process firewall that is **on by default** (`firewallMode: required`; gid + setgid launcher + pf anchor — see the configuration note below for the no-root `best-effort` mode)
-- 475 unit/contract tests across this bundle (319 Host, 107 client, 49 tools), including 117 firewall and setgid-launcher tests; `model-invocable skill` with routing evals
+- 491 unit/contract tests across this bundle (328 Host, 109 client, 54 tools), including firewall and setgid-launcher tests; `model-invocable skill` with routing evals
 
 ### 2 · Codex-style Computer Use — `packages/computer-use`
 One call returns **AX state + screenshot + semantic diff + facade-local usage**, over the platform-native accessibility bridge; plus a lazy Playwright-MCP provider (idle reclamation, host-wide cap) and monotonic guards that deny unsafe browser escape hatches. PTC sessions only, consent-gated, nothing leaves your machine.
 
 ### 3 · Browser Bridge — `packages/browser-bridge`
 Clean-room MV3 extension + Rust native host + DSH provider: **share a real tab of your own logged-in browser** with an agent under strict policy — session-scoped tab leases, one-shot approvals, heartbeat/reconnect, crash detach. Raw CDP, arbitrary JS, uploads/downloads and full tab enumeration are hard-off by default.
+
+## What's new in 0.2.13
+
+- **Live frames for the model** — `agent_browser_screenshot({livePreview:true})` starts screencast on demand, waits up to 250 ms for a fresh frame, and fails explicitly instead of silently returning a still. `agent_browser_status` reports live-frame availability.
+- **Independent navigation waits** — concurrent waits no longer resolve each other's navigation events; each wait keeps its own timeout and abort lifecycle.
+- **Safer offscreen clicks** — the target is scrolled into view before its center is measured, preventing clicks at stale offscreen coordinates.
+- **Release engineering** — line-independent documentation audits, reproducible candidate hashes, and updated tests and skill guidance.
+
+Overlay hit-testing is intentionally **not** claimed in this release: detecting an element covering the target requires a separate CDP capability and remains a tracked hardening item.
 
 ## Quick start
 
@@ -48,7 +58,7 @@ npm pack --workspace codex-for-dsh-agent-browser   # -> codex-for-dsh-agent-brow
 dsh plugin --profile web add ./codex-for-dsh-agent-browser-<ver>.tgz
 ```
 
-**From a Release** (once the first Release with the three tarballs + `SHA256SUMS.txt` is published, it will be linked here):
+**From a Release** ([v0.2.13](https://github.com/Mizar-Silexeth/codex-for-dsh/releases/tag/v0.2.13) contains the three tarballs + `SHA256SUMS.txt`):
 
 ```bash
 # download the .tgz files from the latest Release, verify, then:
@@ -60,6 +70,7 @@ dsh plugin --profile web add ./dsh-browser-bridge-bundle-<ver>.tgz
 
 No pnpm, no rebuild of DSH required. Enable/disable per profile in **Plugins**; each bundle ships its own `cordis.patch.yml` and registers nothing until enabled.
 
+- **Agent Browser 0.2.13** supports on-demand live screencast frames through `agent_browser_screenshot({livePreview:true})`; unavailable frames fail explicitly rather than falling back to a still. Concurrent navigation waits settle independently, and clicks scroll offscreen targets into view before measuring their center.
 - **Agent Browser** needs a Chromium/Edge binary (auto-detected; override with `chromiumPath`). The default `firewallMode: required` is the strongest setting and needs the root-managed per-Session firewall — run `packages/agent-browser/scripts/install-firewall.sh` once (sudo) to install it (see [`packages/agent-browser/docs/firewall-install.md`](packages/agent-browser/docs/firewall-install.md)). On a host without that root setup, set `config: firewallMode: best-effort` to run the sidebar browser without root (it keeps every non-kernel layer — origin approvals, private-network block, egress proxy, WebRTC/ServiceWorker guards — and just reports `firewallPolicy='UNVER'` instead of `enforced`).
 - **Computer Use** needs macOS Accessibility + Screen Recording grants for the helper (guided on first use).
 - **Browser Bridge** needs the extension + native host installed (`installer/`, docs in `packages/browser-bridge/README.md`).
@@ -100,7 +111,7 @@ Zero telemetry, zero background traffic. Screenshots are temporary session asset
 git clone https://github.com/Mizar-Silexeth/codex-for-dsh && cd codex-for-dsh
 npm install            # workspaces link the three bundles and fetch DSH peers from npmjs
 npm run build          # tools tsc + esbuild bundles for Host and tools artifacts
-npm test               # 620 unit + contract tests (475 agent-browser, 29 computer-use, 116 browser-bridge); real-browser E2E runs when a Chromium is present, else skips with a printed reason
+npm test               # 636 unit + contract tests (491 agent-browser, 29 computer-use, 116 browser-bridge); real-browser E2E runs when Chromium is present, otherwise prints an explicit skip reason
 npm run check          # artifact + bundle metadata checks (run after build)
 ```
 

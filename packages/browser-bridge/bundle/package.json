@@ -1,6 +1,6 @@
 {
   "name": "dsh-browser-bridge-bundle",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "description": "Installable DSH bundle for the native Browser Bridge provider",
   "private": true,
   "type": "module",

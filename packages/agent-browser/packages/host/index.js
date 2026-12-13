@@ -20,6 +20,9 @@ export const Config = Schema.object({
   deviceScaleFactor: Schema.number().min(1).max(3).default(1),
   screencastQuality: Schema.number().min(30).max(95).default(80),
   screencastMaxFps: Schema.number().min(1).max(60).default(60),
+  // 0.2.13 · live 预览的新鲜度界与等待预算（见 src/service.js 同名项注释）。
+  liveFrameMaxAgeMs: Schema.number().min(100).max(60_000).default(1_000),
+  liveFrameWaitMs: Schema.number().min(0).max(5_000).default(250),
   helperAppPath: Schema.string(),
   runtimeRoot: Schema.string(),
   launchTimeoutMs: Schema.number().min(1_000).max(60_000).default(10_000),

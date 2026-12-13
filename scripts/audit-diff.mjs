@@ -93,11 +93,21 @@ const cmp = (doc, name, claimed, actual, evidence) =>
 const schemaFirewall = bare(schemaDefault(host, 'firewallMode'))
 const patchFirewall = ymlScalar(patch, 'firewallMode')
 
-// 1 — firewallMode: the exact failure audit #1 caught. Check every README site.
-for (const [label, line] of [['L25 security-layer claim', 25], ['L63 quick-start note', 63], ['L74 config table Default cell', 74]]) {
-  const claimed = /firewallMode[^\n]*?`?(required|best-effort|off)`?/u.exec(readme.split('\n')[line - 1])?.[1]
+// 1 — firewallMode: the exact failure audit #1 caught. Check every semantic
+// README site by content, never by fixed line number: documentation edits must
+// not turn a correct claim into a false MISS (or hide a real contradiction).
+const readmeLines = readme.split('\n')
+const firewallSites = [
+  ['security-layer claim', line => /on by default/iu.test(line) && /firewallMode/iu.test(line)],
+  ['quick-start note', line => /The default\s+`?firewallMode/iu.test(line)],
+  ['config table Default cell', line => /^\|\s*agent-browser\s*\|\s*`firewallMode`\s*\|/iu.test(line)],
+]
+for (const [label, select] of firewallSites) {
+  const index = readmeLines.findIndex(select)
+  const line = index >= 0 ? readmeLines[index] : ''
+  const claimed = /firewallMode[^\n]*?`?(required|best-effort|off)`?/u.exec(line)?.[1]
   cmp('README.md', `firewallMode (${label})`, claimed ?? '(absent)', patchFirewall,
-    `README.md:${line} vs cordis.patch.yml:17`)
+    index >= 0 ? `README.md:${index + 1} vs cordis.patch.yml:17` : 'required README claim is absent')
 }
 add('(code↔code)', 'Schema default vs shipped patch', `\`${patchFirewall}\``,
   schemaFirewall === patchFirewall, 'index.js:30 ↔ cordis.patch.yml:17')
@@ -105,11 +115,28 @@ add('README.md', 'best-effort escape hatch documented, not defaulted',
   '`best-effort` mentioned', /best-effort/u.test(readme) && patchFirewall === 'required',
   'README explains the no-root mode while the shipped default stays `required`')
 
-// 2 — the rest of the config table
-cmp('README.md', 'navigationPolicy', 'policy', bare(schemaDefault(tools, 'navigationPolicy')), 'README.md:73; tools/src/config.ts:33')
-cmp('README.md', 'approvalLifetime', 'session', bare(schemaDefault(tools, 'approvalLifetime')), 'README.md:76; tools/src/config.ts:34')
+// 2 — the rest of the config table. Locate each row by its key rather than a
+// brittle absolute line number, and fail closed when the row is missing.
+const configRow = key => {
+  const index = readmeLines.findIndex(line =>
+    new RegExp(`^\\|\\s*agent-browser\\s*\\|[^|]*\`${key}\`[^|]*\\|`, 'iu').test(line))
+  return index >= 0 ? readmeLines[index] : ''
+}
+const tableValue = line => {
+  const cells = line.split('|').map(cell => cell.trim())
+  return bare((cells[3] ?? '').replace(/`/gu, ''))
+}
+cmp('README.md', 'navigationPolicy', tableValue(configRow('navigationPolicy')) || '(absent)',
+  bare(schemaDefault(tools, 'navigationPolicy')), 'README config table row navigationPolicy')
+cmp('README.md', 'approvalLifetime', tableValue(configRow('approvalLifetime')) || '(absent)',
+  bare(schemaDefault(tools, 'approvalLifetime')), 'README config table row approvalLifetime')
 for (const k of ['blockPrivateNetwork', 'egressProxy']) {
-  cmp('README.md', k, 'true', schemaDefault(host, k), `README.md:75; index.js .default(${schemaDefault(host, k)})`)
+  const line = configRow(k)
+  const cell = bare((line.split('|')[3] ?? '').replace(/`/gu, ''))
+  const values = cell.split('/').map(part => part.trim())
+  const index = k === 'blockPrivateNetwork' ? 0 : 1
+  cmp('README.md', k, values[index] || '(absent)',
+    schemaDefault(host, k), `README config table row ${k}`)
 }
 
 // 3 — every path, anchor and generic filename the README names
@@ -189,7 +216,7 @@ claim('client bundle', num(bundle?.[3]), s[2]?.tests, 'client node --test total'
 claim('tools bundle', num(bundle?.[4]), s[1]?.tests, 'tools node --test total')
 add('README.md', 'both count lines parse to numbers',
   quick && bundle ? 'parsed' : 'UNPARSEABLE', Boolean(quick && bundle),
-  'README.md L26 (`… unit/contract tests across this bundle …`) and the quick-start `npm test` line must keep this exact shape')
+  'README agent-browser test-count line and quick-start `npm test` line must keep this exact shape')
 add('(measured)', 'recorded run has zero failures', `${t.fail} failed / ${t.skipped} skipped`,
   t.fail === 0, `measured at commit ${counts.provenance.commit.slice(0, 7)} on ${counts.provenance.measuredAt}`)
 

@@ -38,6 +38,7 @@ class FakeCdp {
     this.finalUrl = options.finalUrl
     this.history = options.history ?? { currentIndex: 0, entries: [{ id: 1 }] }
     this.onSend = options.onSend
+    this.boxModel = options.boxModel
     this.onLoad = undefined
     this.targetSequence = 0
     this.contextSequence = 0
@@ -66,7 +67,7 @@ class FakeCdp {
       const byNode = this.attributesBySession.get(sessionId) ?? this.defaultAttributes
       return { node: { attributes: byNode[params.backendNodeId] ?? [] } }
     }
-    if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 10, 0, 10, 20, 0, 20] } }
+    if (method === 'DOM.getBoxModel') return this.boxModel?.(params, this.calls) ?? { model: { content: [0, 0, 10, 0, 10, 20, 0, 20] } }
     if (method === 'Page.captureScreenshot') {
       return { data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64') }
     }
@@ -866,4 +867,26 @@ test('AB-020 egressProxy fails closed in shared Chromium mode unless explicitly 
   await legacy.init()
   assert.equal(legacy.config.egressProxy, false)
   await legacy.dispose()
+})
+
+test('click scrolls an offscreen target into view before measuring its center', async t => {
+  const cdp = new FakeCdp({
+    boxModel(_params, calls) {
+      const scrolled = calls.some(call => call.method === 'DOM.scrollIntoViewIfNeeded')
+      const y = scrolled ? 100 : 1_420
+      return { model: { content: [0, y, 80, y, 80, y + 40, 0, y + 40] } }
+    },
+  })
+  const { host, cdp: browser, agent } = await fixture(t, { cdp })
+  await host.navigateUser(agent, 'https://example.com')
+  const snapshot = await host.snapshot(agent)
+  const button = snapshot.nodes.find(node => node.role === 'button')
+  await host.click(agent, { ...bindingOf(snapshot), nodeId: button.nodeId })
+  const scrollIndex = browser.calls.findIndex(call => call.method === 'DOM.scrollIntoViewIfNeeded')
+  const boxIndex = browser.calls.findIndex((call, index) => call.method === 'DOM.getBoxModel' && index > scrollIndex)
+  const inputIndex = browser.calls.findIndex(call => call.method === 'Input.dispatchMouseEvent')
+  assert.ok(scrollIndex >= 0, 'click must scroll the target into view')
+  assert.ok(boxIndex > scrollIndex, 'click must measure geometry after scrolling')
+  assert.ok(inputIndex > boxIndex, 'click must use post-scroll geometry')
+  assert.equal(browser.calls[inputIndex].params.y, 120)
 })

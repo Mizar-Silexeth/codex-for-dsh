@@ -15,6 +15,7 @@ Operate the shared per-Session browser surface (floating window or right-Sidebar
 | Open, show, or navigate to a URL | `agent_browser_status` → `agent_browser_open({url})` → `agent_browser_snapshot`. |
 | Inspect the current live page | `agent_browser_status` → `agent_browser_snapshot`. |
 | Verify layout or pixels | `agent_browser_snapshot` → `agent_browser_screenshot({persist:false})` → `read_image({file_path:path})` before `expiresAt`. |
+| Verify **what is on screen right now** (animation, transition, live video) | `agent_browser_status` → read `capabilities.livePreview.available` → `agent_browser_screenshot({livePreview:true, persist:false})`. Fails with `NO_LIVE_SCREENCAST_FRAME` rather than returning a stale still. |
 | Click, type, scroll, or press | `agent_browser_snapshot` → action with the exact binding → updated snapshot or a fresh snapshot. |
 | Authentication, CAPTCHA, payment confirmation, or user-requested control | `agent_browser_request_takeover({reason})`; explain the next human step; end the turn. |
 | Approval denied, expired, or blocked | Stop; report the stable code and origin; ask the user or use takeover when human input is required. |
@@ -29,6 +30,16 @@ Operate the shared per-Session browser surface (floating window or right-Sidebar
 5. **Re-observe.** After click, type, scroll, press, navigation, or user input, take a fresh snapshot before choosing the next node. Done when the observed state matches the intended state.
 
 The binding fields are one freshness boundary: a node id is valid only with the exact `snapshotId`, `sessionId`, `targetId`, `generation`, `revision`, and `fence` that produced it.
+
+## Live frames vs static captures
+
+`agent_browser_screenshot` without `livePreview` captures a **fresh still** of the page at call time — right for layout, text and one-off visual evidence.
+
+`livePreview:true` asks for the **live screencast frame** — the same picture the user is watching. Use it for motion, transitions, or when "the current moment" matters.
+
+- It is all-or-nothing: when no frame is available the call fails with `NO_LIVE_SCREENCAST_FRAME` and **never** substitutes a static capture, because a caller who asked for the live picture must not silently receive a picture from another moment.
+- Check `agent_browser_status` → `capabilities.livePreview` first: `{available, reason, frameAgeMs}`. `reason` is one of `ok`, `no-session`, `no-frame`, `frame-too-old`, `generation-stale`. If it is not `ok`, either take a static screenshot instead or tell the user the live view is not streaming.
+- The Host starts the frame stream on demand, so a transient `no-frame` can succeed on a retry; a persistent one means the browser window is not producing frames.
 
 ## Temporary screenshots
 

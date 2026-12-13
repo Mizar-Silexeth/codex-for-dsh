@@ -1,6 +1,6 @@
 {
   "name": "codex-for-dsh-agent-browser",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "type": "module",
   "exports": {
     ".": "./packages/host/index-final.js",

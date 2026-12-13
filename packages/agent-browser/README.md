@@ -22,11 +22,17 @@ Codex-style in-app browser for DSH: a floating, non-stealing window that renders
 
 ## Status
 
-The 0.2.12 runtime implements the cross-module contract in [`docs/AB-020-CONTRACTS.md`](docs/AB-020-CONTRACTS.md), including per-Session windows/processes, the model-invocable skill, the per-Session egress proxy, the WebRTC/WebTransport script guard, firewall-driven ServiceWorker policy, and the per-Session gid + setgid launcher + pf process firewall. See [`docs/AB-020-ACCEPTANCE.md`](docs/AB-020-ACCEPTANCE.md) for the acceptance matrix.
+The 0.2.13 runtime implements the cross-module contract in [`docs/AB-020-CONTRACTS.md`](docs/AB-020-CONTRACTS.md), including per-Session windows/processes, the model-invocable skill, the per-Session egress proxy, the WebRTC/WebTransport script guard, firewall-driven ServiceWorker policy, and the per-Session gid + setgid launcher + pf process firewall. See [`docs/AB-020-ACCEPTANCE.md`](docs/AB-020-ACCEPTANCE.md) for the acceptance matrix.
 
 ## Use
 
 Open a DSH Session and click **打开 Agent Browser**. Enter an HTTP(S) address, or ask the agent to use `agent_browser_open`. The model loads [`skills/agent-browser/SKILL.md`](skills/agent-browser/SKILL.md) and follows `status → open when needed → snapshot → action → fresh snapshot`. Temporary screenshots use `persist:false`; if `read_image` or `vision_describe` is available the agent reads the path before `expiresAt`. If the reader is absent or returns unavailable/service-not-ready, the agent does not retry it or substitute `screen_ocr`/`terminal`/`read_page`; it uses `persist:true` only when visual inspection is essential, disclosing the durable attachment. Direct canvas input hands control to the user; **恢复 Agent 控制** returns control to the agent. Takeover ends the agent turn and invalidates snapshots and origin approvals, so continuation begins with `agent_browser_status` and a fresh snapshot.
+
+## Live frames (0.2.13)
+
+`agent_browser_screenshot({livePreview:true})` returns the current screencast frame. The Host starts the stream on demand, waits up to `liveFrameWaitMs` (default 250 ms), and fails with `NO_LIVE_SCREENCAST_FRAME` if no fresh frame arrives; it never substitutes a static capture. Check `agent_browser_status` → `capabilities.livePreview` for `{available, reason, frameAgeMs}` before requesting it. Ordinary screenshots remain fresh static captures.
+
+Concurrent navigation waits now settle independently: a terminal event is attributed to `target`, `other`, or `unknown`; an event from another navigation leaves that wait pending for its own timeout instead of resolving it early. Before a click, the target is scrolled into view and its center is measured again, so an offscreen element is not clicked at a stale position. Hit-testing for overlay coverage is a separate, not-yet-shipped hardening option; this release does not add it to the CDP allowlist.
 
 ## Configuration
 
@@ -41,6 +47,7 @@ Open a DSH Session and click **打开 Agent Browser**. Enter an HTTP(S) address,
 - `serviceWorkerPolicy` (`auto` | `block` | `allow`, default `auto`): `auto` allows ServiceWorkers when the process firewall is enforced and blocks them otherwise; `allow` still fails closed if neither firewall nor pre-execution guard is available.
 - `blockPopups` (default `true`) and `subresourcePolicy` (`block-sensitive` | `same-origin` | `allow`, default `block-sensitive`): bound popup and subresource behavior.
 - `blockedOrigins`: canonical HTTP(S) origins that remain blocked for both user and agent navigation.
+- `liveFrameMaxAgeMs` (default 1000) and `liveFrameWaitMs` (default 250): maximum accepted live-frame age and the on-demand first-frame wait budget. Set the wait to 0 for fail-fast behavior.
 - `approvalTtlMs`, `snapshotTtlMs`, `requestTimeoutMs`, `maxScreenshotBytes`: existing bounded lifetime and size controls.
 
 ## Network egress boundary

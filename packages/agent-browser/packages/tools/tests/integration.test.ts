@@ -269,6 +269,12 @@ class FakeAgentBrowserHost implements AgentBrowserService {
     }
   }
 
+
+  /** 测试用：直接种一个 Host 状态（含能力块），避免测试去摸 private 字段。 */
+  seedStatus(sessionId: string, over: Partial<AgentBrowserStatus>): void {
+    const base = this.statuses.get(sessionId) ?? this.blankStatus(sessionId)
+    this.statuses.set(sessionId, { ...base, ...over })
+  }
   private record(method: string, agent: Agent, args: unknown): AgentBrowserStatus {
     const sessionId = String(agent.session.id)
     this.calls.push({ method, sessionId, args })
@@ -387,7 +393,12 @@ test('registers nine independent tools, keeps advanced actions callable, leaves 
   const snapshotParameters = byName.get('agent_browser_snapshot')!.parameters as { properties: Record<string, unknown> }
   const screenshotParameters = byName.get('agent_browser_screenshot')!.parameters as { properties: Record<string, unknown> }
   assert.deepEqual(Object.keys(statusParameters.properties), ['includeUrlDetails'])
+  // 0.2.13：livePreview **只**开在 agent_browser_screenshot 上（任务书指定范围），
+  // snapshot 的 includeScreenshot 仍是纯静态语义 —— 这个不对称是刻意的，避免
+  // "两个看起来等价的调用其实不等价"（假等价）陷阱。清单精确写死，杜绝悄悄扩面（R581）。
   assert.deepEqual(Object.keys(snapshotParameters.properties), ['includeScreenshot', 'persist', 'includeUrlDetails'])
+  const screenshotParams = byName.get('agent_browser_screenshot')!.parameters as { properties: Record<string, unknown> }
+  assert.ok(screenshotParams.properties.livePreview, 'livePreview 必须出现在 screenshot 的参数表里')
   assert.ok(screenshotParameters.properties.persist)
   assert.match(byName.get('agent_browser_screenshot')!.description, /expire|expires|temporary/iu)
   assert.match(byName.get('agent_browser_snapshot')!.description, /expire|expires|temporary/iu)
@@ -1119,3 +1130,65 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
   }
   assert.fail('condition did not become true before the deadline')
 }
+
+// ─────────────── 0.2.13 · livePreview 对模型开放（暴露面 + 参数表 + 能力汇报） ───────────────
+
+test('0.2.13 · livePreview is reachable from the model and forwarded to the Host verbatim', async () => {
+  const current = harness!
+  await current.mount()
+  const agent = await current.agent('live-preview')
+  await current.execute(agent, 'agent_browser_open', {})
+  const result = await current.execute(agent, 'agent_browser_screenshot', { livePreview: true })
+  assert.equal(result.isError, false, JSON.stringify(result))
+  const forwarded = current.host.calls.filter(call => call.method === 'screenshot').at(-1)
+  assert.equal((forwarded?.args as { livePreview?: boolean } | undefined)?.livePreview, true,
+    'livePreview 必须真的送到 Host；只出现在参数表里而没接线等于假开')
+})
+
+test('0.2.13 · livePreview is declared in the live tool schema (not merely accepted by code)', async () => {
+  const current = harness!
+  await current.mount()
+  const schemas = current.ctx.tools.schemas().filter(tool => tool.name.startsWith('agent_browser_'))
+  const screenshot = schemas.find(tool => tool.name === 'agent_browser_screenshot')!
+  const parameters = screenshot.parameters as { properties: Record<string, unknown>; additionalProperties?: boolean }
+  assert.ok(parameters.properties.livePreview, '参数表缺少 livePreview ⇒ 模型侧传不进来（0.2.12 的实况）')
+  assert.equal(parameters.additionalProperties, false, '额外参数仍须封闭：开放的是**一个受控字段**，不是放开整张表')
+  assert.match(screenshot.description, /livePreview/iu, '描述里必须写明 livePreview，否则模型不知道有这个能力')
+})
+
+test('0.2.13 · capability report is validated, not trusted: a malformed livePreview block is rejected', async () => {
+  const current = harness!
+  await current.mount()
+  const agent = await current.agent('live-cap-bad')
+  current.host.seedStatus(String(agent.session.id), {
+    capabilities: { back: false, forward: false, livePreview: { available: 'yes', reason: 'ok', frameAgeMs: null } },
+  } as never)
+  const result = await current.execute(agent, 'agent_browser_status', {})
+  assert.equal(result.isError, true, 'Host 给出畸形能力块时必须报错，而不是把字符串当真假值继续用')
+})
+
+test('0.2.13 · a well-formed capability report reaches the model as data', async () => {
+  const current = harness!
+  await current.mount()
+  const agent = await current.agent('live-cap-ok')
+  current.host.seedStatus(String(agent.session.id), {
+    capabilities: { back: false, forward: false, livePreview: { available: false, reason: 'no-frame', frameAgeMs: null } },
+  } as never)
+  const result = await current.execute(agent, 'agent_browser_status', {})
+  assert.equal(result.isError, false, JSON.stringify(result))
+  const value = JSON.parse(resultText(result)) as { capabilities?: { livePreview?: { available?: boolean; reason?: string } } }
+  assert.equal(value.capabilities?.livePreview?.available, false)
+  assert.equal(value.capabilities?.livePreview?.reason, 'no-frame')
+})
+
+test('0.2.13 · reverse sample: omitting livePreview must keep the Host call byte-identical to 0.2.12', async () => {
+  const current = harness!
+  await current.mount()
+  const agent = await current.agent('live-absent')
+  await current.execute(agent, 'agent_browser_open', {})
+  const result = await current.execute(agent, 'agent_browser_screenshot', {})
+  assert.equal(result.isError, false, JSON.stringify(result))
+  const forwarded = current.host.calls.filter(call => call.method === 'screenshot').at(-1)
+  assert.deepEqual(forwarded?.args, { persist: false, livePreview: false },
+    '不带 livePreview 时必须仍是静态截图路径；新字段默认 false，不得改变既有调用形状')
+})

@@ -4,6 +4,16 @@ import type { ImageMediaType } from '@deepseek-ai/dsh-attachment';
 export interface AgentBrowserStatusCapabilities {
     back: boolean;
     forward: boolean;
+    /**
+     * 0.2.13 · Whether a **fresh live frame** is available right now, and if not, why.
+     * Reported by the Host on `status` so a caller can decide *before* asking for
+     * `livePreview` instead of paying for a failed round trip.
+     */
+    livePreview?: {
+        available: boolean;
+        reason: 'ok' | 'no-session' | 'no-frame' | 'frame-too-old' | 'generation-stale';
+        frameAgeMs: number | null;
+    };
 }
 export interface AgentBrowserStatus {
     sessionId: string;
@@ -112,6 +122,15 @@ export interface AgentBrowserScreenshotInput {
     revision?: number;
     fence?: number;
     persist?: boolean;
+    /**
+     * Ask for the **live screencast frame** instead of a fresh static capture.
+     *
+     * Semantics are all-or-nothing: if no frame is available (and none arrives within the
+     * Host's `liveFrameWaitMs` budget), the call fails with `NO_LIVE_SCREENCAST_FRAME`.
+     * It never silently falls back to a static capture — a caller that asked for the live
+     * picture must not receive a picture from another moment.
+     */
+    livePreview?: boolean;
 }
 export type AgentBrowserTakeoverReason = 'authentication' | 'captcha' | 'user_requested' | 'other';
 export interface AgentBrowserTakeoverInput {

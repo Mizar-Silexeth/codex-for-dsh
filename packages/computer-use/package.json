@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-computer-use",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "description": "Opt-in Codex-style macOS computer use and sandbox-compatible headless Chromium automation for DeepSeek Harness.",
   "type": "module",
   "license": "Apache-2.0",

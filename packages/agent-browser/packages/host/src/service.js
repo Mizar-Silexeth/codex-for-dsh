@@ -43,6 +43,10 @@ const TARGET_FILTER = [
 
 const execFileAsync = promisify(execFile)
 
+// 0.2.13 · live 预览等待第一帧的轮询粒度（毫秒）。20ms = 50Hz 轮询上限内的廉价档位：
+// 比一帧（60fps≈16.7ms）略粗，既不空转也不至于让"等 250ms"变成"多等 5 个 tick"。
+const LIVE_FRAME_POLL_MS = 20
+
 function emptyStatus(sessionId) {
   return {
     sessionId,
@@ -165,6 +169,50 @@ function browserCdp(browser) {
   return browser?.cdp ?? browser
 }
 
+/** live 帧的"新鲜"判据：代次一致 + 有字节 + 帧龄在界内。抽成单一尺，避免三处各写一遍判据。 */
+function isLiveFrameFresh(live, session, maxAgeMs) {
+  return Boolean(
+    live
+    && live.generation === session.generation
+    && typeof live.data === 'string'
+    && live.data.length > 0
+    && Date.now() - live.at <= maxAgeMs,
+  )
+}
+
+/**
+ * 一次等待结算事件的**归属三态**（导航事件归属三态）。
+ *
+ * `target`  = 这次事件确实是这笔等待在等的那个文档；
+ * `other`   = 明确属于别的导航/别的文档 ⇒ 不得拿它结清这笔等待；
+ * `unknown` = 判不出来。**保留旧件的放宽结算**，交付里如实标 unknown。
+ *
+ * 判序（先硬后软，与既有三态判据同构）：
+ *   ① 帧/loader 期望：调用方显式声明了就**只认**相符的事件（这是最硬的一条，能防
+ *      "同一次导航里子资源 load 冒充主文档 load"）；
+ *   ② epoch：两笔的 epoch 都判得出来且不同 ⇒ `other`；相同 ⇒ `target`；
+ *   ③ 都没有 ⇒ `unknown`（不假报错配、也不假装没问题）。
+ */
+function waitTerminalTarget(waiter, attribution, eventEpoch, hasEventIdentity = false) {
+  const expectedFrame = waiter.waiterFrame ?? null
+  const expectedLoader = waiter.waiterLoaderId ?? null
+  // 帧/loader 期望只在**真实事件**上生效；导航收尾（无事件身份）不拿期望值去否决，
+  // 否则"这次导航结束了、把自己的等待收口"会被错判成"别的文档的事件"而永久漏结。
+  if (hasEventIdentity && (expectedFrame !== null || expectedLoader !== null)) {
+    const frameOk = expectedFrame === null || attribution.frame === expectedFrame
+    const loaderOk = expectedLoader === null
+      || attribution.loaderId === expectedLoader
+      // 有些事件不带 loaderId：拿不到就不据此判否，
+      // 否则会把"证据缺失"错判成"证据相反"——那正是三态存在的理由。
+      || attribution.loaderId === undefined
+      || attribution.loaderId === null
+    return frameOk && loaderOk ? 'target' : 'other'
+  }
+  const waiterEpoch = waiter.waiterEpoch ?? null
+  if (waiterEpoch === null || eventEpoch === null || eventEpoch === undefined) return 'unknown'
+  return waiterEpoch === eventEpoch ? 'target' : 'other'
+}
+
 export class AgentBrowserHost extends EventEmitter {
   constructor({ agents, webServer, connection, approval, config = {}, browser, assetStore, dnsLookup = lookup, logger = console }) {
     super()
@@ -181,6 +229,10 @@ export class AgentBrowserHost extends EventEmitter {
       // R1：live 截图可接受的**最旧帧龄**。取 1 秒 = screencastMaxFps 下限档位（1 fps）的
       // 两个周期，既不让"半秒前的帧"被当成实时态，也不至于因为一帧之差就大面积拒绝。
       liveFrameMaxAgeMs: 1_000,
+      // 0.2.13：live 预览在**帧还没到**时最多等多久。250ms ≈ 60fps 下 15 帧，
+      // 足够覆盖"刚 start 流、第一帧还在路上"的正常场景；等不到才按无帧拒绝。
+      // 设 0 = 不等待（旧 0.2.12 行为，留给需要严格零延迟的嵌入方）。
+      liveFrameWaitMs: 250,
       cdpTimeoutMs: 10_000,
       navigationTimeoutMs: NAVIGATION_TIMEOUT_MS,
       browserProcessScope: 'session',
@@ -232,6 +284,9 @@ export class AgentBrowserHost extends EventEmitter {
     }
     if (!Number.isInteger(this.config.liveFrameMaxAgeMs) || this.config.liveFrameMaxAgeMs < 100 || this.config.liveFrameMaxAgeMs > 60_000) {
       fail(ERROR_CODES.INVALID_ARGUMENT, 'liveFrameMaxAgeMs must be an integer in [100, 60000]')
+    }
+    if (!Number.isInteger(this.config.liveFrameWaitMs) || this.config.liveFrameWaitMs < 0 || this.config.liveFrameWaitMs > 5_000) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'liveFrameWaitMs must be an integer in [0, 5000]')
     }
     if (!['block-sensitive', 'same-origin', 'allow'].includes(this.config.subresourcePolicy)) {
       fail(ERROR_CODES.INVALID_ARGUMENT, 'subresourcePolicy is invalid')
@@ -1093,13 +1148,42 @@ export class AgentBrowserHost extends EventEmitter {
     }
   }
 
+  /**
+   * 0.2.13 · live 帧的**可用性**（供 status 汇报，让模型在调用前就知道能不能要实时帧）。
+   *
+   * 为什么要有这个：livePreview 一旦对模型开放，最常见的失败不是"抛错"，而是
+   * **模型不知道该不该要**——没有帧（侧栏没开、客户端没订阅帧、刚停流）时它只能盲试。
+   * 盲试的代价是每次都要付一次失败往返。所以把"此刻有没有新鲜实时帧"变成 status 的一个词。
+   *
+   * ⚑ 本方法**只报告不驱动**：不主动 startScreencast、不改变任何状态。
+   *   驱动流会让"看一眼 status"产生副作用（帧流被打开），那是把观察变成动作。
+   */
+  liveFrameState(session) {
+    if (!session) return { available: false, reason: 'no-session', frameAgeMs: null }
+    const live = session.latestScreencastFrame
+    const maxAgeMs = this.config.liveFrameMaxAgeMs
+    if (!live || typeof live.data !== 'string' || live.data.length === 0) {
+      return { available: false, reason: 'no-frame', frameAgeMs: null }
+    }
+    const age = Date.now() - live.at
+    if (live.generation !== session.generation) return { available: false, reason: 'generation-stale', frameAgeMs: age }
+    if (age > maxAgeMs) return { available: false, reason: 'frame-too-old', frameAgeMs: age }
+    return { available: true, reason: 'ok', frameAgeMs: age }
+  }
+
   async status(agent, signal, options) {
     const normalized = observationArgs(signal, options)
     throwIfAborted(normalized.signal)
     this.assertLiveAgent(agent)
     const session = this.sessions.get(agent.id)
     if (session) this.updateProxyCapabilities(session)
-    return session ? publicStatus(session.status, normalized.options) : emptyStatus(agent.id)
+    if (!session) return emptyStatus(agent.id)
+    const status = publicStatus(session.status, normalized.options)
+    // 0.2.13 · live 帧可用性随 status 一起交付（只报告不驱动，见 liveFrameState 注释）。
+    // 放在 capabilities 里而不是顶层新键：capabilities 已经是"这台会话能做什么"的既有容器，
+    // 模型读它不需要学新字段，审批/身份那几个受保护键也不受影响。
+    status.capabilities = { ...status.capabilities, livePreview: this.liveFrameState(session) }
+    return status
   }
 
   async ensureSession(agent, signal) {
@@ -1233,7 +1317,11 @@ export class AgentBrowserHost extends EventEmitter {
       this.emitNavigation(session, source, session.status.url, session.status.origin)
       return publicStatus(session.status, { includeUrlDetails: args.includeUrlDetails === true })
     } finally {
-      this.settleWaiters(session, 'Page.loadEventFired')
+      // 0.2.13：结算**只结这一次导航自己的等待**（epoch 是本方法开局拿到的那一个，不是
+      // session.activeNavigation 的当下值——并发导航时后者已经换人了）。这是"逐个结清"的
+      // 收尾半边：事件正常到达时由 settleWaiters 按 epoch 结；失败/取消走这里强制收口，
+      // 免得把"这次导航已经结束"变成"waiters 泄漏到超时"。
+      this.settleWaiters(session, 'Page.loadEventFired', { epoch })
       this.endNavigation(session, epoch)
     }
   }
@@ -1302,7 +1390,11 @@ export class AgentBrowserHost extends EventEmitter {
       this.emitNavigation(session, source, session.status.url, session.status.origin)
       return publicStatus(session.status)
     } finally {
-      this.settleWaiters(session, 'Page.loadEventFired')
+      // 0.2.13：结算**只结这一次导航自己的等待**（epoch 是本方法开局拿到的那一个，不是
+      // session.activeNavigation 的当下值——并发导航时后者已经换人了）。这是"逐个结清"的
+      // 收尾半边：事件正常到达时由 settleWaiters 按 epoch 结；失败/取消走这里强制收口，
+      // 免得把"这次导航已经结束"变成"waiters 泄漏到超时"。
+      this.settleWaiters(session, 'Page.loadEventFired', { epoch })
       this.endNavigation(session, epoch)
     }
   }
@@ -1342,7 +1434,11 @@ export class AgentBrowserHost extends EventEmitter {
       this.emitNavigation(session, source, session.status.url, session.status.origin)
       return publicStatus(session.status)
     } finally {
-      this.settleWaiters(session, 'Page.loadEventFired')
+      // 0.2.13：结算**只结这一次导航自己的等待**（epoch 是本方法开局拿到的那一个，不是
+      // session.activeNavigation 的当下值——并发导航时后者已经换人了）。这是"逐个结清"的
+      // 收尾半边：事件正常到达时由 settleWaiters 按 epoch 结；失败/取消走这里强制收口，
+      // 免得把"这次导航已经结束"变成"waiters 泄漏到超时"。
+      this.settleWaiters(session, 'Page.loadEventFired', { epoch })
       this.endNavigation(session, epoch)
     }
   }
@@ -1362,6 +1458,7 @@ export class AgentBrowserHost extends EventEmitter {
   async click(agent, args, signal) {
     return this.runNodeAction(agent, args, signal, async (session, _snapshot, node) => {
       const cdp = browserCdp(session.browser)
+      await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backendNodeId }, session.cdpSessionId, signal)
       const box = await cdp.send('DOM.getBoxModel', { backendNodeId: node.backendNodeId }, session.cdpSessionId, signal)
       const point = pointFromBoxModel(box?.model)
       const commands = inputEventCommands({
@@ -1448,26 +1545,50 @@ export class AgentBrowserHost extends EventEmitter {
     const cdp = browserCdp(session.browser)
     await assertNoVisibleCredentials(cdp, session, { signal })
     throwIfAborted(signal)
-    // R1（d01）· live 帧不得静默降级：请求实时帧而实时帧不在时**直接抛错**，
-    // 绝不回退到 Page.captureScreenshot。
+    // R1（d01）· live 帧不得静默降级。同一条路径上的既有语义是
+    // **请求实时帧而实时帧不在时直接抛错**，绝不回退到 Page.captureScreenshot。
     // 回退的后果不是"截图质量差一点"，而是**模型以为拿到的是实时态、拿到的却是另一时刻的静态重绘**
     // —— 它会基于这个画面继续判断下一步动作（本杆钉的就是这条因果）。
     // 新鲜度用 generation 一致 + 墙钟_age 双闸：任一不满足即视为"没有实时帧"。
     if (normalizedArgs.livePreview === true) {
-      const live = session.latestScreencastFrame
-      const maxAgeMs = this.config.liveFrameMaxAgeMs
-      const fresh = live
-        && live.generation === session.generation
-        && typeof live.data === 'string'
-        && live.data.length > 0
-        && Date.now() - live.at <= maxAgeMs
+      // 0.2.13 · **功能第一**：不能因为"侧栏没订阅帧"就把正常场景挡红。
+      //
+      // 0.2.12 的实况：screencast 只在 hasFrameClients() 为真时才 start（见 ensureScreencast），
+      // 而 frame client = 打开侧栏/浮窗的 WebSocket 连接 ⇒ **模型单独要实时帧时永远没有帧**，
+      // 每次都抛 NO_LIVE_SCREENCAST_FRAME。那是把一个可用能力锁在"用户必须先开侧栏"后面。
+      //
+      // 处置：先按需驱动一次（只在本会话自己的 CDP 会话上 startScreencast，不碰别人的连接），
+      // 再在 liveFrameWaitMs 预算内等第一帧到账；等到了照常返回，等不到才抛错。
+      // 抛错语义不变（绝不回退静态截图——那是 d01 的硬杆），变的只是"先给它一个真机会"。
+      let live = session.latestScreencastFrame
+      let fresh = isLiveFrameFresh(live, session, this.config.liveFrameMaxAgeMs)
+      if (!fresh) {
+        await this.ensureScreencast(session, signal, { keyframe: true, forAgentLive: true }).catch(error => {
+          // 驱动失败不在这里判死：下方统一按"有没有新鲜帧"给出同一个可判读的错误。
+          this.logger.warn?.('agent-browser: live preview could not start the screencast', error)
+        })
+        throwIfAborted(signal)
+        const budget = Number.isFinite(this.config.liveFrameWaitMs) ? this.config.liveFrameWaitMs : 0
+        const deadline = Date.now() + budget
+        while (!fresh && Date.now() < deadline) {
+          await new Promise(resolve => {
+            const timer = setTimeout(resolve, LIVE_FRAME_POLL_MS)
+            timer.unref?.()
+          })
+          throwIfAborted(signal)
+          live = session.latestScreencastFrame
+          fresh = isLiveFrameFresh(live, session, this.config.liveFrameMaxAgeMs)
+        }
+      }
       if (!fresh) {
         fail(ERROR_CODES.NO_LIVE_SCREENCAST_FRAME,
           'No live screencast frame is available; refusing to fall back to a static capture',
           {
             sessionId: session.sessionId,
             frameAgeMs: live ? Date.now() - live.at : null,
-            liveFrameMaxAgeMs: maxAgeMs,
+            liveFrameMaxAgeMs: this.config.liveFrameMaxAgeMs,
+            waitedMs: Number.isFinite(this.config.liveFrameWaitMs) ? this.config.liveFrameWaitMs : 0,
+            liveFrameState: this.liveFrameState(session),
           })
       }
       const bytes = Buffer.from(live.data, 'base64')
@@ -1557,7 +1678,7 @@ export class AgentBrowserHost extends EventEmitter {
     }
   }
 
-  waitForEvent(session, method, timeoutMs, signal) {
+  waitForEvent(session, method, timeoutMs, signal, options = {}) {
     return new Promise((resolve, reject) => {
       try {
         throwIfAborted(signal)
@@ -1577,11 +1698,20 @@ export class AgentBrowserHost extends EventEmitter {
       }
       waiter = {
         method,
-        // R6（d05）：waiter 必须带**导航身份**。现件按 method 一锅端 ⇒ 一次 load 事件会同时
-        // 结掉两笔属于不同 navigation epoch 的等待，事后无法回答"结掉我的是哪一次导航"。
-        // 这里只做**记账**（不改变"同名等待是否一锅端"的行为语义——那是待维护者裁决的判据，
-        // 见 f2p d05 原文尾注），结算时把 waiterEpoch 与事件 epoch 并列回传，错配可观测。
+        // R6（d05）：waiter 必须带**导航身份**（0.2.13 起由记账升级为**结算依据**）。
+        //
+        // 旧件按 method 一锅端 ⇒ 一次 load 事件会同时结掉两笔属于不同 navigation epoch 的等待，
+        // 第二笔等于被别人的导航放行（f2p d05 的红断言原文）。
+        // 0.2.13 改为**逐个结清**：结算端按 epoch 精确匹配，语义对齐等待账本
+        // `trigger_target ∈ {target, other, unknown}` 三态——
+        // 归属判不出来就是 unknown，**不把"没证据"写成"没问题"**。
+        //
+        // ⚑ 单等待场景必须逐字节不变（任务书反向护栏）：waiter.waiterFrame/waiterLoaderId
+        //   只在**显式传了期望值**时才有内容，默认 undefined ⇒ 默认路径的匹配集与旧件等价。
         waiterEpoch: session.activeNavigation?.epoch ?? null,
+        // 期望的帧/loader 身份：仅当调用方明确声明"我这一笔等的是哪次导航的哪个文档"时才有值。
+        waiterFrame: typeof options.expectedFrameId === 'string' ? options.expectedFrameId : null,
+        waiterLoaderId: typeof options.expectedLoaderId === 'string' ? options.expectedLoaderId : null,
         resolve,
         reject,
         cleanup,
@@ -1591,10 +1721,10 @@ export class AgentBrowserHost extends EventEmitter {
           reject(new HostError(ERROR_CODES.NAVIGATION_TIMEOUT, 'Navigation timed out', { url: session.status.url, source: session.activeNavigation?.source }))
         }, timeoutMs),
       }
-      // Ref'd like the CDP pipe timer: NAVIGATION_TIMEOUT is the sole
-      // resolution source for this waiter; an unref'd version lets the event
-      // loop drain before the stable error can be reported. cleanup() clears
-      // the timer on every settle path, so it never outlives the wait.
+      // Keep the timeout timer referenced: it is the waiter's sole resolution
+      // source. An unref'd timer lets Node <=22 drain the event loop before the
+      // stable NAVIGATION_TIMEOUT can be reported. cleanup() clears it on every
+      // settle path, so it cannot outlive the wait.
       session.waiters.push(waiter)
       signal?.addEventListener('abort', onAbort, { once: true })
     })
@@ -1941,22 +2071,57 @@ export class AgentBrowserHost extends EventEmitter {
   }
 
   /**
-   * 结算等待，并把**是谁结束了这次等待**一起交付（R4/R5/R6，f2p d03/d04/d05）。
+   * 结算等待：0.2.13 起**逐个结清**（R6 / f2p d05 转绿），不是同名一锅端。
    *
-   * 现件是 `waiter.resolve(undefined)` —— 事件身份在结算点即被丢弃，事后既答不出
-   * "这次等待是被哪个帧结束的"，也分不清"我操作的那个帧"与"别的帧"（同一位置应当留下
-   * 事件/帧/时刻/目标四账，缺了就只能看见"结束了"，看不见"被谁结束"）。
+   * 判据形状采用等待账本的三态归属——但采用**判据**不是字面：那套记的是"目标帧 / 别的帧 / 不知道"，
+   * 这里记的是"这笔等待的目标导航 / 别的导航 / 不知道"。三态而非两态是本改动最要紧的一条：
+   * **"不知道"是一等公民**，宁可写 unknown 也不把"没证据"写成"没问题"。
    *
-   * ⚑ 口径边界（刻意如此，不是偷懒）：本改动只补**可观测性**，**不改**"同名等待是否一锅端"的
-   *   行为——那是一条待维护者裁决的语义（d05 原文留了这条口子：若判定本就该一锅端，须在行为契约
-   *   里显式写下并关杆，不许留成静默分歧）。改成按 epoch 拒绝结算会同时改变超时与泄漏特征，
-   *   在没有该裁决之前动它，是替维护者拍板。故此处让错配**可见**（mismatched 旗标），不动放行。
+   * 逐笔判定 `matchWaitTerminal`：
+   *   - `target`   = 事件的 epoch 与这笔等待登记的 epoch 相同（有帧/loader 期望时还须同时相符）
+   *                  ⇒ 结清并交付归因。
+   *   - `other`    = 事件明确属于**另一次**导航（epoch 不同且两边都判得出来），或帧/loader 与
+   *                  这笔等待的期望不符 ⇒ **不结清**，留给它自己的事件。
+   *   - `unknown`  = 没有导航身份可比（既无 waiterEpoch 也无事件 epoch）⇒ 沿用旧件的放宽结算，
+   *                  但交付里把 `triggerTarget` 如实写成 'unknown'。
+   *
+   * ⚑ 单等待反向护栏（任务书要求"逐字节不变"）：默认调用（无 expectedFrameId/expectedLoaderId）
+   *   且 epoch 相同 ⇒ 结算集合 == 旧件的"同名全部"，交付字段只**新增**不**改动**，
+   *   `event/frame/at/epoch/settledByEpoch/mismatched` 六个键的取值算式与 0.2.12 逐字相同。
+   * ⚑ 未结清者保留自己的 timer 与 abort 监听：它们仍会在自己的超时上抛 NAVIGATION_TIMEOUT，
+   *   不会被静默丢掉（改成按身份拒绝结算时最容易犯的错就是连超时一起弄丢）。
    */
   settleWaiters(session, method, attribution = {}) {
-    const matched = session.waiters.filter(waiter => waiter.method === method)
-    session.waiters = session.waiters.filter(waiter => waiter.method !== method)
-    const settledEpoch = session.activeNavigation?.epoch ?? null
-    for (const waiter of matched) {
+    const candidates = session.waiters.filter(waiter => waiter.method === method)
+    // 这次事件属于**哪一次导航**？判序（先硬后软）：
+    //   ① 调用方显式传入 epoch（导航收尾 → 自己那一次）；
+    //   ② 否则归给**最早登记的那笔等待**的 epoch —— 事件与导航是先后有序的：此刻到达的
+    //      load 只能结束"先开始的那次导航"。旧件正是在这里丢身份（拿 session.activeNavigation
+    //      的**可变当下值**当事件身份），于是后起的导航一开，前一笔等待的身份就被顶掉，
+    //      一次事件顺带把两笔不同 epoch 的等待全结清（f2p d05 红断言原文）。
+    //   ③ 都判不出 ⇒ null（三态里的 unknown，沿用旧件放宽结算但如实标 unknown）。
+    const oldest = candidates.reduce(
+      (acc, waiter) => (waiter.waiterEpoch != null && (acc === null || waiter.waiterEpoch < acc) ? waiter.waiterEpoch : acc),
+      null,
+    )
+    const eventEpoch = attribution.epoch ?? oldest ?? session.activeNavigation?.epoch ?? null
+    // `settledByEpoch` 就用事件真正归属的那一次导航（不是可变当下值）。单等待路径下
+    // eventEpoch === waiterEpoch === activeNavigation.epoch，与 0.2.12 的取值逐字相同。
+    const settledEpoch = eventEpoch
+    const hasEventIdentity = attribution.frame !== undefined || attribution.loaderId !== undefined
+    const settled = []
+    const kept = []
+    for (const waiter of candidates) {
+      const target = waitTerminalTarget(waiter, attribution, eventEpoch, hasEventIdentity)
+      if (target === 'other') {
+        kept.push(waiter)
+        continue
+      }
+      settled.push({ waiter, triggerTarget: target })
+    }
+    const settledSet = new Set(settled.map(item => item.waiter))
+    session.waiters = session.waiters.filter(waiter => !settledSet.has(waiter))
+    for (const { waiter, triggerTarget } of settled) {
       waiter.cleanup?.()
       const detail = {
         event: attribution.event ?? method,
@@ -1965,21 +2130,32 @@ export class AgentBrowserHost extends EventEmitter {
         // 这笔等待自己登记在第几次导航上；与结算它的导航并列，错配当场可读。
         epoch: waiter.waiterEpoch ?? null,
         settledByEpoch: settledEpoch,
+        // 0.2.12 的算式原样保留（unknown 时恒 false，与旧件同）。
         mismatched: waiter.waiterEpoch != null && settledEpoch != null && waiter.waiterEpoch !== settledEpoch,
+        // 新增：三态归属。'target' = 这次事件确实是它等的那次导航；'unknown' = 判不出。
+        triggerTarget,
+        // 新增：事件自带的 loader 身份，便于事后回答"是哪个文档结束的"。
+        ...(attribution.loaderId === undefined ? {} : { loaderId: attribution.loaderId ?? null }),
       }
       session.lastWaitAttribution = detail
       waiter.resolve(detail)
     }
+    return { settled: settled.length, remaining: kept.length }
   }
 
   hasFrameClients(session) {
     return [...session.clients].some(client => !client.closed && !client.socket?.destroyed && client.receiveFrames !== false)
   }
 
-  async ensureScreencast(session, signal, { keyframe = false } = {}) {
+  async ensureScreencast(session, signal, { keyframe = false, forAgentLive = false } = {}) {
     throwIfAborted(signal)
-    if (!this.hasFrameClients(session) || session.closing || this.disposed) return
-    if (session.screencastActive && !keyframe) return
+    // 0.2.13 · forAgentLive：模型通过 livePreview 主动要帧时，**即使没有侧栏客户端也启动流**。
+    // 旧件 `!hasFrameClients → return` 的意思是"没人看就不用采"，对"侧栏没开但模型要实时帧"
+    // 这个正常场景是错的：它把能力锁在"用户先开侧栏"后面（模型侧只会收到 NO_LIVE_SCREENCAST_FRAME）。
+    // 保留原判据作为默认路径 ⇒ 无人要帧时依然不采，不白烧 CPU。
+    if (!forAgentLive && (!this.hasFrameClients(session) || session.closing || this.disposed)) return
+    if (session.closing || this.disposed) return
+    if (session.screencastActive && !keyframe && !forAgentLive) return
     const cdp = browserCdp(session.browser)
     if (!cdp) return
     await cdp.send('Page.startScreencast', {

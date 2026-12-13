@@ -2823,7 +2823,14 @@ async function exists(file) {
 async function cachedPlaywrightChromiums() {
   const roots = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
-    path3.join(os2.homedir(), "Library", "Caches", "ms-playwright")
+    // The per-OS default Playwright cache. macOS uses ~/Library/Caches; Linux
+    // and Windows use ~/.cache and %LOCALAPPDATA%. Only the macOS one was
+    // listed, so on a Linux host (or a CI leg with PLAYWRIGHT_BROWSERS_PATH
+    // unset) the default cache was never even opened.
+    path3.join(os2.homedir(), "Library", "Caches", "ms-playwright"),
+    process.env.XDG_CACHE_HOME && path3.join(process.env.XDG_CACHE_HOME, "ms-playwright"),
+    path3.join(os2.homedir(), ".cache", "ms-playwright"),
+    process.env.LOCALAPPDATA && path3.join(process.env.LOCALAPPDATA, "ms-playwright")
   ].filter(Boolean);
   const candidates = [];
   for (const root of roots) {
@@ -2837,6 +2844,13 @@ async function cachedPlaywrightChromiums() {
       if (!entry.startsWith("chromium-")) continue;
       candidates.push(
         path3.join(root, entry, "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
+        // Playwright ships Linux browsers as `chrome-linux64/` (verified against
+        // the real chromium-linux.zip for build v1200: the archive contains
+        // `chrome-linux64/chrome`, not `chrome-linux/chrome`). The old
+        // `chrome-linux` guess never resolved, so on Linux this function always
+        // threw BROWSER_UNAVAILABLE and every "real Chromium" suite silently
+        // self-skipped — a fake green, not an environment absence.
+        path3.join(root, entry, "chrome-linux64", "chrome"),
         path3.join(root, entry, "chrome-linux", "chrome"),
         path3.join(root, entry, "chrome-win", "chrome.exe")
       );
@@ -3022,6 +3036,13 @@ var ChromiumProcess = class {
             { code, signal, stderrTail: this.stderrTail }
           ));
         });
+        this.launch = {
+          ready: {
+            chromiumPid: this.child.pid,
+            processGroupId: this.child.pid,
+            chromiumPath: executablePath
+          }
+        };
       }
       const version = await this.cdp.send("Browser.getVersion");
       if (!version?.product) throw new HostError(ERROR_CODES.CDP_ERROR, "Browser.getVersion returned no product");
@@ -3033,6 +3054,12 @@ var ChromiumProcess = class {
     } catch (error) {
       await this.close().catch(() => {
       });
+      if (this.stderrTail && !error.details?.stderrTail) {
+        const raw = this.stderrTail;
+        const head = raw.slice(0, 2e3).replace(/\s+/gu, " ").trim().slice(0, 600);
+        error.details = { ...error.details ?? {}, stderrTail: raw.slice(-4e3), stderrHead: raw.slice(0, 2e3) };
+        error.message = `${error.message} \u2014 Chromium stderr (first lines): ${head}`;
+      }
       throw error;
     }
   }
@@ -3052,7 +3079,8 @@ var ChromiumProcess = class {
         await this.cdp.send("Browser.close").catch(() => {
         });
       }
-      if (this.launch) {
+      const helperLaunched = typeof this.launch?.dispose === "function";
+      if (helperLaunched) {
         const socket = this.socket;
         if (socket && !socket.destroyed) {
           await Promise.race([
@@ -4186,6 +4214,7 @@ var TARGET_FILTER = [
   { type: "service_worker", exclude: false }
 ];
 var execFileAsync3 = promisify3(execFile2);
+var LIVE_FRAME_POLL_MS = 20;
 function emptyStatus(sessionId) {
   return {
     sessionId,
@@ -4288,6 +4317,23 @@ async function withAbort(promise, signal) {
 function browserCdp(browser) {
   return browser?.cdp ?? browser;
 }
+function isLiveFrameFresh(live, session, maxAgeMs) {
+  return Boolean(
+    live && live.generation === session.generation && typeof live.data === "string" && live.data.length > 0 && Date.now() - live.at <= maxAgeMs
+  );
+}
+function waitTerminalTarget(waiter, attribution, eventEpoch, hasEventIdentity = false) {
+  const expectedFrame = waiter.waiterFrame ?? null;
+  const expectedLoader = waiter.waiterLoaderId ?? null;
+  if (hasEventIdentity && (expectedFrame !== null || expectedLoader !== null)) {
+    const frameOk = expectedFrame === null || attribution.frame === expectedFrame;
+    const loaderOk = expectedLoader === null || attribution.loaderId === expectedLoader || attribution.loaderId === void 0 || attribution.loaderId === null;
+    return frameOk && loaderOk ? "target" : "other";
+  }
+  const waiterEpoch = waiter.waiterEpoch ?? null;
+  if (waiterEpoch === null || eventEpoch === null || eventEpoch === void 0) return "unknown";
+  return waiterEpoch === eventEpoch ? "target" : "other";
+}
 var AgentBrowserHost = class extends EventEmitter {
   constructor({ agents, webServer, connection, approval, config = {}, browser, assetStore, dnsLookup = lookup2, logger = console }) {
     super();
@@ -4304,6 +4350,10 @@ var AgentBrowserHost = class extends EventEmitter {
       // R1：live 截图可接受的**最旧帧龄**。取 1 秒 = screencastMaxFps 下限档位（1 fps）的
       // 两个周期，既不让"半秒前的帧"被当成实时态，也不至于因为一帧之差就大面积拒绝。
       liveFrameMaxAgeMs: 1e3,
+      // 0.2.13：live 预览在**帧还没到**时最多等多久。250ms ≈ 60fps 下 15 帧，
+      // 足够覆盖"刚 start 流、第一帧还在路上"的正常场景；等不到才按无帧拒绝。
+      // 设 0 = 不等待（旧 0.2.12 行为，留给需要严格零延迟的嵌入方）。
+      liveFrameWaitMs: 250,
       cdpTimeoutMs: 1e4,
       navigationTimeoutMs: NAVIGATION_TIMEOUT_MS,
       browserProcessScope: "session",
@@ -4353,6 +4403,9 @@ var AgentBrowserHost = class extends EventEmitter {
     }
     if (!Number.isInteger(this.config.liveFrameMaxAgeMs) || this.config.liveFrameMaxAgeMs < 100 || this.config.liveFrameMaxAgeMs > 6e4) {
       fail(ERROR_CODES.INVALID_ARGUMENT, "liveFrameMaxAgeMs must be an integer in [100, 60000]");
+    }
+    if (!Number.isInteger(this.config.liveFrameWaitMs) || this.config.liveFrameWaitMs < 0 || this.config.liveFrameWaitMs > 5e3) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "liveFrameWaitMs must be an integer in [0, 5000]");
     }
     if (!["block-sensitive", "same-origin", "allow"].includes(this.config.subresourcePolicy)) {
       fail(ERROR_CODES.INVALID_ARGUMENT, "subresourcePolicy is invalid");
@@ -5168,13 +5221,38 @@ var AgentBrowserHost = class extends EventEmitter {
       throw error;
     }
   }
+  /**
+   * 0.2.13 · live 帧的**可用性**（供 status 汇报，让模型在调用前就知道能不能要实时帧）。
+   *
+   * 为什么要有这个：livePreview 一旦对模型开放，最常见的失败不是"抛错"，而是
+   * **模型不知道该不该要**——没有帧（侧栏没开、客户端没订阅帧、刚停流）时它只能盲试。
+   * 盲试的代价是每次都要付一次失败往返。所以把"此刻有没有新鲜实时帧"变成 status 的一个词。
+   *
+   * ⚑ 本方法**只报告不驱动**：不主动 startScreencast、不改变任何状态。
+   *   驱动流会让"看一眼 status"产生副作用（帧流被打开），那是把观察变成动作。
+   */
+  liveFrameState(session) {
+    if (!session) return { available: false, reason: "no-session", frameAgeMs: null };
+    const live = session.latestScreencastFrame;
+    const maxAgeMs = this.config.liveFrameMaxAgeMs;
+    if (!live || typeof live.data !== "string" || live.data.length === 0) {
+      return { available: false, reason: "no-frame", frameAgeMs: null };
+    }
+    const age = Date.now() - live.at;
+    if (live.generation !== session.generation) return { available: false, reason: "generation-stale", frameAgeMs: age };
+    if (age > maxAgeMs) return { available: false, reason: "frame-too-old", frameAgeMs: age };
+    return { available: true, reason: "ok", frameAgeMs: age };
+  }
   async status(agent, signal, options) {
     const normalized = observationArgs(signal, options);
     throwIfAborted(normalized.signal);
     this.assertLiveAgent(agent);
     const session = this.sessions.get(agent.id);
     if (session) this.updateProxyCapabilities(session);
-    return session ? publicStatus(session.status, normalized.options) : emptyStatus(agent.id);
+    if (!session) return emptyStatus(agent.id);
+    const status = publicStatus(session.status, normalized.options);
+    status.capabilities = { ...status.capabilities, livePreview: this.liveFrameState(session) };
+    return status;
   }
   async ensureSession(agent, signal) {
     throwIfAborted(signal);
@@ -5301,7 +5379,7 @@ var AgentBrowserHost = class extends EventEmitter {
       this.emitNavigation(session, source, session.status.url, session.status.origin);
       return publicStatus(session.status, { includeUrlDetails: args.includeUrlDetails === true });
     } finally {
-      this.settleWaiters(session, "Page.loadEventFired");
+      this.settleWaiters(session, "Page.loadEventFired", { epoch });
       this.endNavigation(session, epoch);
     }
   }
@@ -5366,7 +5444,7 @@ var AgentBrowserHost = class extends EventEmitter {
       this.emitNavigation(session, source, session.status.url, session.status.origin);
       return publicStatus(session.status);
     } finally {
-      this.settleWaiters(session, "Page.loadEventFired");
+      this.settleWaiters(session, "Page.loadEventFired", { epoch });
       this.endNavigation(session, epoch);
     }
   }
@@ -5404,7 +5482,7 @@ var AgentBrowserHost = class extends EventEmitter {
       this.emitNavigation(session, source, session.status.url, session.status.origin);
       return publicStatus(session.status);
     } finally {
-      this.settleWaiters(session, "Page.loadEventFired");
+      this.settleWaiters(session, "Page.loadEventFired", { epoch });
       this.endNavigation(session, epoch);
     }
   }
@@ -5422,6 +5500,7 @@ var AgentBrowserHost = class extends EventEmitter {
   async click(agent, args, signal) {
     return this.runNodeAction(agent, args, signal, async (session, _snapshot, node) => {
       const cdp = browserCdp(session.browser);
+      await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node.backendNodeId }, session.cdpSessionId, signal);
       const box = await cdp.send("DOM.getBoxModel", { backendNodeId: node.backendNodeId }, session.cdpSessionId, signal);
       const point = pointFromBoxModel(box?.model);
       const commands = inputEventCommands({
@@ -5515,9 +5594,25 @@ var AgentBrowserHost = class extends EventEmitter {
     await assertNoVisibleCredentials(cdp, session, { signal });
     throwIfAborted(signal);
     if (normalizedArgs.livePreview === true) {
-      const live = session.latestScreencastFrame;
-      const maxAgeMs = this.config.liveFrameMaxAgeMs;
-      const fresh = live && live.generation === session.generation && typeof live.data === "string" && live.data.length > 0 && Date.now() - live.at <= maxAgeMs;
+      let live = session.latestScreencastFrame;
+      let fresh = isLiveFrameFresh(live, session, this.config.liveFrameMaxAgeMs);
+      if (!fresh) {
+        await this.ensureScreencast(session, signal, { keyframe: true, forAgentLive: true }).catch((error) => {
+          this.logger.warn?.("agent-browser: live preview could not start the screencast", error);
+        });
+        throwIfAborted(signal);
+        const budget = Number.isFinite(this.config.liveFrameWaitMs) ? this.config.liveFrameWaitMs : 0;
+        const deadline = Date.now() + budget;
+        while (!fresh && Date.now() < deadline) {
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, LIVE_FRAME_POLL_MS);
+            timer.unref?.();
+          });
+          throwIfAborted(signal);
+          live = session.latestScreencastFrame;
+          fresh = isLiveFrameFresh(live, session, this.config.liveFrameMaxAgeMs);
+        }
+      }
       if (!fresh) {
         fail(
           ERROR_CODES.NO_LIVE_SCREENCAST_FRAME,
@@ -5525,7 +5620,9 @@ var AgentBrowserHost = class extends EventEmitter {
           {
             sessionId: session.sessionId,
             frameAgeMs: live ? Date.now() - live.at : null,
-            liveFrameMaxAgeMs: maxAgeMs
+            liveFrameMaxAgeMs: this.config.liveFrameMaxAgeMs,
+            waitedMs: Number.isFinite(this.config.liveFrameWaitMs) ? this.config.liveFrameWaitMs : 0,
+            liveFrameState: this.liveFrameState(session)
           }
         );
       }
@@ -5612,7 +5709,7 @@ var AgentBrowserHost = class extends EventEmitter {
       this.logger.warn?.("agent-browser: status refresh failed", error);
     }
   }
-  waitForEvent(session, method, timeoutMs, signal) {
+  waitForEvent(session, method, timeoutMs, signal, options = {}) {
     return new Promise((resolve, reject) => {
       try {
         throwIfAborted(signal);
@@ -5632,11 +5729,20 @@ var AgentBrowserHost = class extends EventEmitter {
       };
       waiter = {
         method,
-        // R6（d05）：waiter 必须带**导航身份**。现件按 method 一锅端 ⇒ 一次 load 事件会同时
-        // 结掉两笔属于不同 navigation epoch 的等待，事后无法回答"结掉我的是哪一次导航"。
-        // 这里只做**记账**（不改变"同名等待是否一锅端"的行为语义——那是待维护者裁决的判据，
-        // 见 f2p d05 原文尾注），结算时把 waiterEpoch 与事件 epoch 并列回传，错配可观测。
+        // R6（d05）：waiter 必须带**导航身份**（0.2.13 起由记账升级为**结算依据**）。
+        //
+        // 旧件按 method 一锅端 ⇒ 一次 load 事件会同时结掉两笔属于不同 navigation epoch 的等待，
+        // 第二笔等于被别人的导航放行（f2p d05 的红断言原文）。
+        // 0.2.13 改为**逐个结清**：结算端按 epoch 精确匹配，语义对齐等待账本
+        // `trigger_target ∈ {target, other, unknown}` 三态——
+        // 归属判不出来就是 unknown，**不把"没证据"写成"没问题"**。
+        //
+        // ⚑ 单等待场景必须逐字节不变（任务书反向护栏）：waiter.waiterFrame/waiterLoaderId
+        //   只在**显式传了期望值**时才有内容，默认 undefined ⇒ 默认路径的匹配集与旧件等价。
         waiterEpoch: session.activeNavigation?.epoch ?? null,
+        // 期望的帧/loader 身份：仅当调用方明确声明"我这一笔等的是哪次导航的哪个文档"时才有值。
+        waiterFrame: typeof options.expectedFrameId === "string" ? options.expectedFrameId : null,
+        waiterLoaderId: typeof options.expectedLoaderId === "string" ? options.expectedLoaderId : null,
         resolve,
         reject,
         cleanup,
@@ -5984,22 +6090,48 @@ var AgentBrowserHost = class extends EventEmitter {
     }
   }
   /**
-   * 结算等待，并把**是谁结束了这次等待**一起交付（R4/R5/R6，f2p d03/d04/d05）。
+   * 结算等待：0.2.13 起**逐个结清**（R6 / f2p d05 转绿），不是同名一锅端。
    *
-   * 现件是 `waiter.resolve(undefined)` —— 事件身份在结算点即被丢弃，事后既答不出
-   * "这次等待是被哪个帧结束的"，也分不清"我操作的那个帧"与"别的帧"（同一位置应当留下
-   * 事件/帧/时刻/目标四账，缺了就只能看见"结束了"，看不见"被谁结束"）。
+   * 判据形状采用等待账本的三态归属——但采用**判据**不是字面：那套记的是"目标帧 / 别的帧 / 不知道"，
+   * 这里记的是"这笔等待的目标导航 / 别的导航 / 不知道"。三态而非两态是本改动最要紧的一条：
+   * **"不知道"是一等公民**，宁可写 unknown 也不把"没证据"写成"没问题"。
    *
-   * ⚑ 口径边界（刻意如此，不是偷懒）：本改动只补**可观测性**，**不改**"同名等待是否一锅端"的
-   *   行为——那是一条待维护者裁决的语义（d05 原文留了这条口子：若判定本就该一锅端，须在行为契约
-   *   里显式写下并关杆，不许留成静默分歧）。改成按 epoch 拒绝结算会同时改变超时与泄漏特征，
-   *   在没有该裁决之前动它，是替维护者拍板。故此处让错配**可见**（mismatched 旗标），不动放行。
+   * 逐笔判定 `matchWaitTerminal`：
+   *   - `target`   = 事件的 epoch 与这笔等待登记的 epoch 相同（有帧/loader 期望时还须同时相符）
+   *                  ⇒ 结清并交付归因。
+   *   - `other`    = 事件明确属于**另一次**导航（epoch 不同且两边都判得出来），或帧/loader 与
+   *                  这笔等待的期望不符 ⇒ **不结清**，留给它自己的事件。
+   *   - `unknown`  = 没有导航身份可比（既无 waiterEpoch 也无事件 epoch）⇒ 沿用旧件的放宽结算，
+   *                  但交付里把 `triggerTarget` 如实写成 'unknown'。
+   *
+   * ⚑ 单等待反向护栏（任务书要求"逐字节不变"）：默认调用（无 expectedFrameId/expectedLoaderId）
+   *   且 epoch 相同 ⇒ 结算集合 == 旧件的"同名全部"，交付字段只**新增**不**改动**，
+   *   `event/frame/at/epoch/settledByEpoch/mismatched` 六个键的取值算式与 0.2.12 逐字相同。
+   * ⚑ 未结清者保留自己的 timer 与 abort 监听：它们仍会在自己的超时上抛 NAVIGATION_TIMEOUT，
+   *   不会被静默丢掉（改成按身份拒绝结算时最容易犯的错就是连超时一起弄丢）。
    */
   settleWaiters(session, method, attribution = {}) {
-    const matched = session.waiters.filter((waiter) => waiter.method === method);
-    session.waiters = session.waiters.filter((waiter) => waiter.method !== method);
-    const settledEpoch = session.activeNavigation?.epoch ?? null;
-    for (const waiter of matched) {
+    const candidates = session.waiters.filter((waiter) => waiter.method === method);
+    const oldest = candidates.reduce(
+      (acc, waiter) => waiter.waiterEpoch != null && (acc === null || waiter.waiterEpoch < acc) ? waiter.waiterEpoch : acc,
+      null
+    );
+    const eventEpoch = attribution.epoch ?? oldest ?? session.activeNavigation?.epoch ?? null;
+    const settledEpoch = eventEpoch;
+    const hasEventIdentity = attribution.frame !== void 0 || attribution.loaderId !== void 0;
+    const settled = [];
+    const kept = [];
+    for (const waiter of candidates) {
+      const target = waitTerminalTarget(waiter, attribution, eventEpoch, hasEventIdentity);
+      if (target === "other") {
+        kept.push(waiter);
+        continue;
+      }
+      settled.push({ waiter, triggerTarget: target });
+    }
+    const settledSet = new Set(settled.map((item) => item.waiter));
+    session.waiters = session.waiters.filter((waiter) => !settledSet.has(waiter));
+    for (const { waiter, triggerTarget } of settled) {
       waiter.cleanup?.();
       const detail = {
         event: attribution.event ?? method,
@@ -6008,19 +6140,26 @@ var AgentBrowserHost = class extends EventEmitter {
         // 这笔等待自己登记在第几次导航上；与结算它的导航并列，错配当场可读。
         epoch: waiter.waiterEpoch ?? null,
         settledByEpoch: settledEpoch,
-        mismatched: waiter.waiterEpoch != null && settledEpoch != null && waiter.waiterEpoch !== settledEpoch
+        // 0.2.12 的算式原样保留（unknown 时恒 false，与旧件同）。
+        mismatched: waiter.waiterEpoch != null && settledEpoch != null && waiter.waiterEpoch !== settledEpoch,
+        // 新增：三态归属。'target' = 这次事件确实是它等的那次导航；'unknown' = 判不出。
+        triggerTarget,
+        // 新增：事件自带的 loader 身份，便于事后回答"是哪个文档结束的"。
+        ...attribution.loaderId === void 0 ? {} : { loaderId: attribution.loaderId ?? null }
       };
       session.lastWaitAttribution = detail;
       waiter.resolve(detail);
     }
+    return { settled: settled.length, remaining: kept.length };
   }
   hasFrameClients(session) {
     return [...session.clients].some((client) => !client.closed && !client.socket?.destroyed && client.receiveFrames !== false);
   }
-  async ensureScreencast(session, signal, { keyframe = false } = {}) {
+  async ensureScreencast(session, signal, { keyframe = false, forAgentLive = false } = {}) {
     throwIfAborted(signal);
-    if (!this.hasFrameClients(session) || session.closing || this.disposed) return;
-    if (session.screencastActive && !keyframe) return;
+    if (!forAgentLive && (!this.hasFrameClients(session) || session.closing || this.disposed)) return;
+    if (session.closing || this.disposed) return;
+    if (session.screencastActive && !keyframe && !forAgentLive) return;
     const cdp = browserCdp(session.browser);
     if (!cdp) return;
     await cdp.send("Page.startScreencast", {
@@ -6727,6 +6866,9 @@ var Config = Schema.object({
   deviceScaleFactor: Schema.number().min(1).max(3).default(1),
   screencastQuality: Schema.number().min(30).max(95).default(80),
   screencastMaxFps: Schema.number().min(1).max(60).default(60),
+  // 0.2.13 · live 预览的新鲜度界与等待预算（见 src/service.js 同名项注释）。
+  liveFrameMaxAgeMs: Schema.number().min(100).max(6e4).default(1e3),
+  liveFrameWaitMs: Schema.number().min(0).max(5e3).default(250),
   helperAppPath: Schema.string(),
   runtimeRoot: Schema.string(),
   launchTimeoutMs: Schema.number().min(1e3).max(6e4).default(1e4),
