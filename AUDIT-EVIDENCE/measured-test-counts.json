@@ -1,72 +1,72 @@
 {
   "provenance": {
-    "measuredAt": "2026-12-13T11:50:10.356Z",
-    "commit": "b21907296d19fb76a9b103985c72cebd1ca0fcf4",
+    "measuredAt": "2026-12-13T13:36:04.152Z",
+    "commit": "4d2d5c13b281c2e12ddb5e4ef2c6846910236060",
     "command": "npm test",
-    "note": "per-suite node --test totals, in execution order: computer-use, tools, client, host, bridge-bundle, contracts, provider, installer"
+    "note": "per-suite node --test totals, in execution order: computer-use, tools, client, host, bridge-bundle, contracts, provider, installer; source log .backups/lead-0213-20261213/release-final-test.log, exit 0"
   },
   "suites": [
     {
       "suite": 1,
       "tests": 29,
-      "pass": 29,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 29
     },
     {
       "suite": 2,
       "tests": 54,
-      "pass": 54,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 54
     },
     {
       "suite": 3,
       "tests": 109,
-      "pass": 108,
       "fail": 0,
-      "skipped": 1
+      "skipped": 2,
+      "pass": 107
     },
     {
       "suite": 4,
       "tests": 328,
-      "pass": 328,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 328
     },
     {
       "suite": 5,
       "tests": 4,
-      "pass": 4,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 4
     },
     {
       "suite": 6,
       "tests": 74,
-      "pass": 74,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 74
     },
     {
       "suite": 7,
       "tests": 14,
-      "pass": 14,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 14
     },
     {
       "suite": 8,
       "tests": 24,
-      "pass": 24,
       "fail": 0,
-      "skipped": 0
+      "skipped": 0,
+      "pass": 24
     }
   ],
   "totals": {
     "tests": 636,
-    "pass": 635,
+    "pass": 634,
     "fail": 0,
-    "skipped": 1
+    "skipped": 2
   }
 }
