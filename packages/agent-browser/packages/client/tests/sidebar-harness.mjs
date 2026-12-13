@@ -100,6 +100,24 @@ export function createSidebarHarness(options = {}) {
     'window', 'document', 'localStorage', 'HTMLElement', 'getComputedStyle',
     'requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver', 'createImageBitmap',
   ]) previous[key] = globalThis[key]
+  // `platform` lets a test state which HOST the body is pretending to run on.
+  // The body derives `primary` from navigator.platform (see macHost() in
+  // client.js), so on a Linux runner a Meta-based chord is correctly "not a
+  // conflict" — which made the chord tests pass on macOS and fail on ubuntu
+  // (run 49089103460: ubuntu-24.04 legs red at tests/sidebar-keyboard.test.mjs
+  // :104 and :131). Defaults to `macos` so existing macOS-authored tests are
+  // unchanged, and a test that exercises the other branch asks for it
+  // explicitly instead of inheriting whatever OS the runner happens to be.
+  previous.navigator = globalThis.navigator
+  const platform = options.platform ?? 'macos'
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      platform: platform === 'macos' ? 'MacIntel' : 'Linux x86_64',
+      userAgent: platform === 'macos' ? 'Macintosh' : 'X11; Linux x86_64',
+    },
+    configurable: true,
+    writable: true,
+  })
 
   const viewport = options.viewport ?? { width: 1320, height: 810 }
   const visibilityState = options.visibilityState ?? 'visible'
@@ -380,6 +398,9 @@ export function createSidebarHarness(options = {}) {
     for (const cleanup of cleanups.reverse()) cleanup?.()
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete globalThis[key]
+      // `navigator` is a getter-only accessor on Node's globalThis, so it is
+      // restored by re-defining the property instead of assigning to it.
+      else if (key === 'navigator') Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
       else globalThis[key] = value
     }
   }

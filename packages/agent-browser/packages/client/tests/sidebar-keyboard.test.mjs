@@ -85,8 +85,20 @@ test('the chord table lets page typing and page-owned chords through', () => {
   assert.equal(hostShortcutConflict({ code: 'KeyR', ctrlKey: true }, 'macos'), undefined)
 })
 
-test('the sidebar stops a conflicting chord before the shell dispatcher, and reloads instead', async () => {
-  const harness = createSidebarHarness()
+// The guarded chords are platform-dependent by design: `primary` is Meta on
+// macOS and Control elsewhere (see macHost() in client.js). These two tests
+// therefore run the SAME assertions once per host instead of assuming the
+// runner is macOS — that assumption is what turned the ubuntu legs red
+// (run 49089103460) while macOS stayed green. Both branches are asserted, so
+// neither host's rule can rot silently.
+const HOST_CASES = [
+  { host: 'macos', primary: { metaKey: true }, label: 'macOS (primary = Meta)' },
+  { host: 'linux', primary: { ctrlKey: true }, label: 'Linux/Windows (primary = Control)' },
+]
+
+for (const { host, primary, label } of HOST_CASES) {
+test(`the sidebar stops a conflicting chord before the shell dispatcher, and reloads instead [${label}]`, async () => {
+  const harness = createSidebarHarness({ platform: host })
   try {
     harness.renderSidebar('session-a')
     const socket = harness.sockets[0]
@@ -99,13 +111,22 @@ test('the sidebar stops a conflicting chord before the shell dispatcher, and rel
     let propagated = false
     let defaulted = false
     keyboard.props.onKeyDown({
-      code: 'KeyR', key: 'r', metaKey: true, preventDefault() { defaulted = true }, stopPropagation() { propagated = true },
+      code: 'KeyR', key: 'r', ...primary, preventDefault() { defaulted = true }, stopPropagation() { propagated = true },
     })
     assert.equal(propagated, true, 'the chord must not reach the window-level shortcut dispatcher')
     assert.equal(defaulted, true, 'the browser default (reloading DSH) must be cancelled too')
     // And the page got a reload instead, over the shared socket.
     assert.deepEqual(socket.last('reload'), { type: 'reload' })
     assert.equal(socket.types('input').length, 0, 'a guarded chord is not also forwarded as page input')
+    // The OTHER platform's modifier is not this host's primary binding, so the
+    // guard must not claim it — it stays out of the guarded branch. (It is also
+    // not forwarded as *text*: shouldSendText() rejects any event carrying
+    // ctrlKey/metaKey, so the assertion here is about the guard, not delivery.)
+    propagated = false
+    const foreign = host === 'macos' ? { ctrlKey: true } : { metaKey: true }
+    keyboard.props.onKeyDown({ code: 'KeyR', key: 'r', ...foreign, preventDefault() {}, stopPropagation() { propagated = true } })
+    assert.equal(propagated, false, 'the other platform\'s modifier is not a host chord on this host')
+    assert.equal(socket.types('reload').length, 1, 'the foreign chord did not reload the page')
     // Ordinary typing still reaches the page and nobody stops it.
     propagated = false
     keyboard.props.onKeyDown({ code: 'KeyA', key: 'a', preventDefault() {}, stopPropagation() { propagated = true } })
@@ -116,8 +137,8 @@ test('the sidebar stops a conflicting chord before the shell dispatcher, and rel
   }
 })
 
-test('primary+W closes the sidebar tab through the seat action instead of the window', async () => {
-  const harness = createSidebarHarness()
+test(`primary+W closes the sidebar tab through the seat action instead of the window [${label}]`, async () => {
+  const harness = createSidebarHarness({ platform: host })
   try {
     let closed = 0
     harness.renderSidebar('session-a', { actions: { close() { closed += 1 } } })
@@ -126,7 +147,7 @@ test('primary+W closes the sidebar tab through the seat action instead of the wi
     const keyboard = findType(harness.renderSidebar('session-a', { actions: { close() { closed += 1 } } }).tree, 'textarea')
     let propagated = false
     keyboard.props.onKeyDown({
-      code: 'KeyW', key: 'w', metaKey: true, preventDefault() {}, stopPropagation() { propagated = true },
+      code: 'KeyW', key: 'w', ...primary, preventDefault() {}, stopPropagation() { propagated = true },
     })
     assert.equal(propagated, true)
     assert.equal(closed, 1, 'the chord closed the browser tab, not the DSH window')
@@ -135,6 +156,7 @@ test('primary+W closes the sidebar tab through the seat action instead of the wi
     harness.restore()
   }
 })
+}
 
 test('the floating window never intercepts a chord (behaviour is byte-for-byte the old one)', async () => {
   const harness = createSidebarHarness()
