@@ -308,7 +308,16 @@ export class ChromiumProcess {
       if (this.cdp && !this.cdp.closed) {
         await this.cdp.send('Browser.close').catch(() => {})
       }
-      if (this.launch) {
+      // Dispatch on HOW the browser was started, not on whether `launch` exists.
+      // `launch` now carries a ready-record on every platform (so callers can
+      // read launch.ready.chromiumPid), but only the macOS helper path has a
+      // `launch.dispose()` that reaps the process. On a non-darwin host the
+      // child is ours to kill, and taking the launch branch would close the CDP
+      // pipe while leaving Chromium running — which is exactly what turned the
+      // WebTransport evidence test red with "Chromium process should be gone
+      // after Host disposal" (true !== false, run 49096688220).
+      const helperLaunched = typeof this.launch?.dispose === 'function'
+      if (helperLaunched) {
         const socket = this.socket
         if (socket && !socket.destroyed) {
           await Promise.race([
