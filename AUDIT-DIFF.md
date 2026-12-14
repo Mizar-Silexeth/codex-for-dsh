@@ -5,7 +5,7 @@
 
 **对账项 41：HIT 41 / MISS 0。**
 
-测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `4464167`，2026-12-14T15:32:39.667Z 实测）：**tests 723 / pass 722 / fail 0 / skipped 1**。
+测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `971faba`，2026-12-14T19:31:21.943Z 实测）：**tests 723 / pass 722 / fail 0 / skipped 1**。
 
 | # | 文档来源 | 文档声称 | 代码真值 | 判定 | 证据 |
 |---|---|---|---|---|---|
@@ -49,7 +49,7 @@
 | 38 | README.md | client bundle = 109 | `109` | **HIT** | client node --test total |
 | 39 | README.md | tools bundle = 59 | `59` | **HIT** | tools node --test total |
 | 40 | README.md | both count lines parse to numbers | parsed | **HIT** | README agent-browser test-count line and quick-start `npm test` line must keep this exact shape |
-| 41 | (measured) | recorded run has zero failures | 0 failed / 1 skipped | **HIT** | measured at commit 4464167 on 2026-12-14T15:32:39.667Z |
+| 41 | (measured) | recorded run has zero failures | 0 failed / 1 skipped | **HIT** | measured at commit 971faba on 2026-12-14T19:31:21.943Z |
 
 ## MISS 明细
 

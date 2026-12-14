@@ -1,7 +1,7 @@
 {
   "provenance": {
-    "measuredAt": "2026-12-14T15:32:39.667Z",
-    "commit": "4464167aa4e01405a370969f7c4d392f7879273b",
+    "measuredAt": "2026-12-14T19:31:21.943Z",
+    "commit": "971faba1533c82d77ab6333a74df870ad48544ec",
     "command": "npm test",
     "note": "per-suite node --test totals, in execution order: computer-use, tools, client, host, bridge-bundle, contracts, provider, installer"
   },
