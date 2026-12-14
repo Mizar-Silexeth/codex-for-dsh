@@ -227,6 +227,9 @@ function validateTruncation(value) {
                 charCap: optionalInteger(dropped.charCap, 'truncation.dropped.charCap') ?? 0,
                 ...(optionalInteger(dropped.prunedBySweep, 'truncation.dropped.prunedBySweep') === undefined
                     ? {} : { prunedBySweep: dropped.prunedBySweep }),
+                // SYNC-ID-20261214 · 不可寻址节点（bnd 非整数 / 同拍重复认领同一 bnd）被挡在画面外时的账。
+                ...(optionalInteger(dropped.unaddressable, 'truncation.dropped.unaddressable') === undefined
+                    ? {} : { unaddressable: dropped.unaddressable }),
             },
         }),
     };

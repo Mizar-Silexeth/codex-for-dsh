@@ -24,6 +24,47 @@ function textOf(value, max = 160) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
+// ───────────────────────── 跨拍稳定 nodeId（SYNC-ID-20261214） ─────────────────────────
+// 病根：`n<本拍位置>` 是**槽位身份**，插一个节点全体位移；差分行/降量交付要模型"拿上一拍对齐本拍"，
+// 而位置号让它无从对齐（docs/SWIFT-FIX-20261214.md 止的就是这个病的血）。
+// 锚：CDP backendNodeId。headless 实测（Chromium for Testing 159，正向样本 + 负向样本各一份运行记录）钉死：
+//   · 局部 DOM 变化 / 滚动 / 重排 / display 隐藏复显 ⇒ 同一 DOM 节点同一号；
+//   · 同文档内销毁重建 ⇒ 新号（生成器单调，**不复用**旧号，"号对了元素错了"天然不可能）；
+//   · reload/换页 ⇒ 新文档新号（同 target 内生成器重启续涨）；**唯** renderer 换代时生成器可能重启，
+//     故号表以 documentKey（mainFrameId:mainLoaderId）为作用域：换文档 ⇒ 新命名空间，永不冒用。
+// 画面句柄仍是 `n<seq>`（不泄漏 CDP 内部号，CONTRACT.md 的"不向模型暴露 backend node id"不动），
+// 由会话内 (documentKey, backendNodeId) → 固定号 的别名表提供跨拍连续性。
+const IDENTITY_MAP_LIMIT = MAX_SNAPSHOT_NODES * 20
+
+/**
+ * 取（或首次分配）该元素在 (本代次, 本目标, 本文档) 作用域内的固定号。
+ * 只增不复用；作用域或代次/目标变了整表重开；表长过上限也整表重开——
+ * **重开当拍必须弃基线**（调用侧据 reset 清 snapshotRender），漂号那一拍只交全量。
+ */
+function stableNodeId(session, backendNodeId, documentKey, { enabled = true } = {}) {
+  if (!enabled) return { id: null, reset: false }
+  const cap = Number.isInteger(session.snapshotIdentityCap) && session.snapshotIdentityCap > 0
+    ? session.snapshotIdentityCap : IDENTITY_MAP_LIMIT
+  let identity = session.snapshotIdentity
+  if (identity === undefined || identity.generation !== session.generation || identity.targetId !== session.targetId) {
+    identity = { generation: session.generation, targetId: session.targetId, byNode: new Map(), sequence: 0 }
+    session.snapshotIdentity = identity
+  }
+  const key = `${documentKey ?? 'null'}#${backendNodeId}`
+  const existing = identity.byNode.get(key)
+  if (existing !== undefined) return { id: existing, reset: false }
+  let reset = false
+  if (identity.byNode.size >= cap) {
+    identity.byNode = new Map()
+    identity.sequence = 0
+    reset = true
+  }
+  const allocated = `n${identity.sequence + 1}`
+  identity.sequence += 1
+  identity.byNode.set(key, allocated)
+  return { id: allocated, reset }
+}
+
 /** `snapshotReduction:false` 时的账：一条没动，原因写清楚（不伪装成 unprojectable-tree）。 */
 function disabledReductionStats(axNodes) {
   const eligibleCount = (Array.isArray(axNodes) ? axNodes : [])
@@ -126,6 +167,14 @@ export async function captureSnapshot(cdp, session, { signal, now = Date.now(), 
 
   const nodes = []
   const nodeMap = new Map()
+  // ⚑ 稳定身份作用域：documentKey = 主帧 id + 文档装载 id（loaderId）。
+  //   实测：SPA pushState/hash 换路由不动 loaderId（同文档 ⇒ 号连续）；真导航换 loaderId（新文档 ⇒ 新命名空间）。
+  //   回退态（stableNodeIds:false）逐字保持接手态形状（只 mainFrameId）——"false = 回到改前"不许掺新语义。
+  const stableIdsEnabled = snapshotDiff.stableNodeIds !== false
+  const documentKey = stableIdsEnabled
+    ? ([session.mainFrameId, session.mainLoaderId].filter(value => value !== undefined && value !== null).join(':') || null)
+    : (session.mainFrameId === undefined ? null : String(session.mainFrameId))
+  let identityResetThisTick = false
   let characters = 0
   const truncation = {
     reason: null,
@@ -140,6 +189,9 @@ export async function captureSnapshot(cdp, session, { signal, now = Date.now(), 
       nodeCap: 0,
       charCap: 0,
       prunedBySweep: 0,
+      // 不可寻址（bnd 非整数 / 同拍重复认领同一 bnd）：这样的节点即使进了画面也是死句柄，
+      // 稳定身份换代后一律挡在门外并**记账**（不许静默）。
+      unaddressable: 0,
     },
   }
   let truncated = truncation.dropped.candidateWindow > 0
@@ -294,7 +346,23 @@ export async function captureSnapshot(cdp, session, { signal, now = Date.now(), 
       break
     }
     characters += addedCharacters
-    const nodeId = `n${nodes.length + 1}`
+    // ── 身份换代（SYNC-ID-20261214）────────────────────────────────
+    // 接手态：`const nodeId = \`n${nodes.length + 1}\`` —— 槽位号，插一个全体位移。
+    // 下面两道闸**只在稳定身份开启时生效**：`stableNodeIds:false` 的回退态必须逐字保持接手态画面
+    // （bnd 非整数/同拍重复认领在 0.2.14 本来就带着死句柄进画面——那是既有行为，本件只钉新链路，不偷改旧链路）。
+    if (stableIdsEnabled && !Number.isInteger(ax.backendDOMNodeId)) {
+      // bnd 非整数（null/字符串）= 动作路径必挂的死句柄 ⇒ 挡在画面外并记账（不许静默）。
+      truncation.dropped.unaddressable += 1
+      continue
+    }
+    const identity = stableNodeId(session, ax.backendDOMNodeId, documentKey, { enabled: stableIdsEnabled })
+    if (identity.reset) identityResetThisTick = true
+    const nodeId = identity.id ?? `n${nodes.length + 1}`
+    if (stableIdsEnabled && nodeMap.has(nodeId)) {
+      // 同拍两节点认领同一 bnd ⇒ 真实 Chromium 不该出现；出现即退化载荷，后者出局（保先出现的主语义节点）。
+      truncation.dropped.unaddressable += 1
+      continue
+    }
     const publicNode = {
       nodeId,
       role,
@@ -327,10 +395,13 @@ export async function captureSnapshot(cdp, session, { signal, now = Date.now(), 
   //    插一个节点就全体位移，拿它当键会把"改一处"渲染成"改一片"）。
   const rendered = renderSnapshot(nodes.map(node => ({ ...node, key: nodeMap.get(node.nodeId)?.backendNodeId })))
   const fullNodes = nodes
-  const documentKey = session.mainFrameId === undefined ? null : String(session.mainFrameId)
-  let difference = differenceLines(session.snapshotRender, rendered, {
+  // ⚑ 表整表重开这一拍：号会漂（旧元素的号可能给到新元素），差分行立刻变成"号对了元素错了"。
+  //   弃用基线、当没有基线 ⇒ 交全量（漂一次 = 全量一拍，绝不交带漂移号的差分）。
+  const baselineForDiff = identityResetThisTick ? undefined : session.snapshotRender
+  let difference = differenceLines(baselineForDiff, rendered, {
     currentGeneration: session.generation,
     currentDocumentKey: documentKey,
+    stableNodeIds: stableIdsEnabled,
     // 基线若不是"当前这张快照"（被别的路径换掉/失效过），弃用它、当没有基线。
     currentSnapshotId: session.snapshot?.snapshotId,
     ...snapshotDiff,

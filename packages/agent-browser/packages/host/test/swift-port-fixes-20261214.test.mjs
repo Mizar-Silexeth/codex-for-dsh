@@ -272,18 +272,27 @@ test('F-06 added 与 removed 同拍不得指向同一个 n<pos>（作者证据�
 
 test('F-07 兄弟互换位置不得报 unchanged（lines 序列必须含身份，换序即 changed）', async () => {
   const session = sessionOf()
+  // SYNC-ID-20261214 重锚：互换的**可观察后果**是几何交换（甲挪到乙的位置）。
+  // 旧杆用"两个 box 相同 + 位置号互换"复现"两拍 n1 指的东西变了"，那是**位置号伪影**；
+  // 换成稳定号后 n1 恒指甲、点 n1 永远对，几何又相同 ⇒ 'unchanged' 才是正确答案（画面确实没变）。
+  // 因此真实重排必须带真实位移才叫换序——给两元素各自的旧位，互换后 bounds 交换 ⇒ 必须 changed。
   const first = [
     node({ id: '1', role: 'button', name: '甲', backendNodeId: 821 }),
     node({ id: '2', role: 'button', name: '乙', backendNodeId: 822 }),
   ]
-  await captureSnapshot(fakeCdp(first), session, { store: true })
+  const boxes1 = new Map([[821, [0, 0, 20, 20]], [822, [0, 30, 20, 20]]])
+  await captureSnapshot(fakeCdp(first, { boxes: boxes1 }), session, { store: true })
   const swapped = [
-    node({ id: '1', role: 'button', name: '乙', backendNodeId: 822 }),
-    node({ id: '2', role: 'button', name: '甲', backendNodeId: 821 }),
+    node({ id: '2', role: 'button', name: '乙', backendNodeId: 822 }),
+    node({ id: '1', role: 'button', name: '甲', backendNodeId: 821 }),
   ]
-  const snap = await captureSnapshot(fakeCdp(swapped), session, { store: false })
+  const boxes2 = new Map([[821, [0, 30, 20, 20]], [822, [0, 0, 20, 20]]])
+  const snap = await captureSnapshot(fakeCdp(swapped, { boxes: boxes2 }), session, { store: false })
   assert.notEqual(snap.difference.reason, 'unchanged',
-    '两拍 n1/n2 指向的元素换了，却报 unchanged ⇒ 一旦差分化交付就是假指令（审查 G-1）')
+    '甲/乙 互换了屏幕位置（bounds 交换），却报 unchanged ⇒ 画面变了却没报（审查 G-1 本意）')
+  // 稳定号反证：互换后 n1 仍指甲（号跟元素不跟槽位）——这才是"换序即 changed 且不假指令"的自洽形状
+  const jiaNode = snap.nodes.find(n => n.name === '甲')
+  assert.ok(jiaNode, '甲不见了')
 })
 
 test('F-07 整页滚动（全部 bounds 位移）不得报 unchanged（审查 G-2）', async () => {

@@ -254,6 +254,9 @@ export class AgentBrowserHost extends EventEmitter {
       differenceRatioDenominator: DIFFERENCE_BYTE_GATE.ratioDenominator,
       // 差量闸 · 差分化交付（消费端只回骨架+差分行）。默认关：先量，别先改。
       deltaDelivery: false,
+      // SYNC-ID-20261214 · 跨拍稳定 nodeId（画面句柄仍是 n<seq>，由 (documentKey, backendNodeId)
+      // 别名表给连续性）。这是**行为变更**（号不再随插入位移），按惯例留一键回退：false = 逐字回位置号。
+      stableNodeIds: true,
       cdpTimeoutMs: 10_000,
       navigationTimeoutMs: NAVIGATION_TIMEOUT_MS,
       browserProcessScope: 'session',
@@ -263,6 +266,10 @@ export class AgentBrowserHost extends EventEmitter {
       proxyMaxConnections: 256,
       ephemeralAssets: true,
       allowObservationDuringUserControl: false,
+      // origin 每动作前置·影子记账（只记账不拦截）：originShadowRecord=true 时每动作重判 origin，
+      // 落在未批 origin ⇒ 只发一条结构化记账（origin/动作/批准集/wouldBlock/时刻），动作照旧放行。
+      // 缺省关：不配置 = 与未贴补丁逐字节同行为；打开也**永不拦截**（纯旁路）。生产启用需维护者另行授权。
+      originShadowRecord: false,
       blockPrivateNetwork: true,
       allowedPrivateOrigins: [],
       blockPopups: true,
@@ -331,6 +338,9 @@ export class AgentBrowserHost extends EventEmitter {
     }
     if (typeof this.config.deltaDelivery !== 'boolean') {
       fail(ERROR_CODES.INVALID_ARGUMENT, 'deltaDelivery must be a boolean')
+    }
+    if (typeof this.config.stableNodeIds !== 'boolean') {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'stableNodeIds must be a boolean')
     }
     if (!['block-sensitive', 'same-origin', 'allow'].includes(this.config.subresourcePolicy)) {
       fail(ERROR_CODES.INVALID_ARGUMENT, 'subresourcePolicy is invalid')
@@ -555,6 +565,35 @@ export class AgentBrowserHost extends EventEmitter {
   assertAgentControl(session, { observation = false } = {}) {
     if (session.control !== 'agent' && !(observation && this.config.allowObservationDuringUserControl)) {
       fail(ERROR_CODES.USER_CONTROL, 'The user currently controls this page; resume the agent first')
+    }
+  }
+
+  recordOriginChangeShadow(session, action) {
+    // origin 影子记账：只记账，**永不拦截**；记账件任何异常都吞掉（不许把动作带崩）。
+    if (this.config.originShadowRecord !== true) return
+    try {
+      if (session.control !== 'agent') return
+      const origin = session.status?.origin
+      // 哨兵态无 origin 可守（与 navigateSession 里 about:* 的既有处理一致）。
+      if (!origin || origin === 'about:blank' || origin === 'unknown' || origin === 'about:srcdoc') return
+      const approved = this.approvedOrigins.get(session.sessionId) ?? new Set()
+      if (approved.has(origin)) return
+      this.originShadowHits = (this.originShadowHits ?? 0) + 1
+      const record = {
+        schema: 'origin-shadow-record/v1',
+        at: new Date().toISOString(),
+        epochMs: Date.now(),
+        sessionId: session.sessionId,
+        action,
+        origin,
+        approved: [...approved].sort(),
+        wouldBlock: true,
+        enforced: false,
+      }
+      this.emit('origin-shadow-record', session.sessionId, record)
+      this.logger?.warn?.('agent-browser: origin-shadow-record', record)
+    } catch {
+      // 记账通道故障 = 静默降级，绝不影响动作。
     }
   }
 
@@ -1125,6 +1164,11 @@ export class AgentBrowserHost extends EventEmitter {
         serviceWorkerGuardSessions: new Set(),
         snapshot: undefined,
         snapshotCounter: 0,
+        // ⚑ 稳定 nodeId 的文档作用域（SYNC-ID-20261214）：mainLoaderId 随每次装载而变，
+        //   与 mainFrameId 拼成 documentKey ⇒ reload/换页 ⇒ 号表换命名空间（实测：同 target 内号不复用，
+        //   但 renderer 换代时生成器可能重启 ⇒ 只有按文档隔离才堵死"同号不同元素"）。
+        mainLoaderId: undefined,
+        snapshotIdentity: undefined,
         // 差分行基线（上一拍的稳定身份 + 渲染行）。每次 invalidateSnapshot / 新会话都必须清空，
         // 否则会拿旧页当基线（见 invalidateSnapshot 的注释）。
         snapshotRender: undefined,
@@ -1510,6 +1554,8 @@ export class AgentBrowserHost extends EventEmitter {
         floorBytes: this.config.differenceFloorBytes,
         ratioNumerator: this.config.differenceRatioNumerator,
         ratioDenominator: this.config.differenceRatioDenominator,
+        // SYNC-ID-20261214 · 跨拍稳定身份开关（别名表 + removed 行带上一拍稳定号）。
+        stableNodeIds: this.config.stableNodeIds !== false,
       },
       // 差量闸：差分化交付总开关（默认 false ⇒ 只算账不兑现；byte 闸 + true 才少发 nodes）。
       delta: { enabled: this.config.deltaDelivery === true },
@@ -1528,7 +1574,7 @@ export class AgentBrowserHost extends EventEmitter {
         kind: 'mouse', action: 'click', x: point.x, y: point.y, button: 'left', clickCount: 1, modifiers: 0,
       })
       await this.runInputCommands(session, commands, signal)
-    })
+    }, { originShadowAction: 'click' })
   }
 
   async type(agent, args, signal) {
@@ -1545,7 +1591,7 @@ export class AgentBrowserHost extends EventEmitter {
         ...textEventCommands({ kind: 'text', text: args.text }),
       ]
       await this.runInputCommands(session, commands, signal)
-    })
+    }, { originShadowAction: 'type' })
   }
 
   async scroll(agent, args, signal) {
@@ -1565,13 +1611,15 @@ export class AgentBrowserHost extends EventEmitter {
       await this.runInputCommands(session, wheelEventCommands({
         kind: 'wheel', x, y, deltaX, deltaY, modifiers: 0,
       }), signal)
-    }, { nodeOptional: true })
+    }, { nodeOptional: true, originShadowAction: 'scroll' })
   }
 
   async press(agent, args, signal) {
     if (!args || typeof args.key !== 'string' || !args.key) fail(ERROR_CODES.INVALID_ARGUMENT, 'press requires key')
     const session = await this.ensureSession(agent, signal)
     this.assertAgentControl(session)
+    // origin 影子记账：press 不走 runNodeAction，单独记一笔（只记账，不拦截）。
+    this.recordOriginChangeShadow(session, 'press')
     const snapshot = requireSnapshot(session, args)
     const event = {
       kind: 'key',
@@ -1584,12 +1632,14 @@ export class AgentBrowserHost extends EventEmitter {
     return { ok: true, revision: session.revision, fence: session.fence }
   }
 
-  async runNodeAction(agent, args, signal, operation, { nodeOptional = false } = {}) {
+  async runNodeAction(agent, args, signal, operation, { nodeOptional = false, originShadowAction = 'node-action' } = {}) {
     throwIfAborted(signal)
     this.assertLiveAgent(agent)
     const session = await this.ensureSession(agent, signal)
     this.assertAgentControl(session)
     const snapshot = requireSnapshot(session, args)
+    // origin 影子记账：动作面换站到未批 origin ⇒ 记一笔 wouldBlock，但动作照旧放行（纯旁路）。
+    this.recordOriginChangeShadow(session, originShadowAction)
     const node = args?.nodeId === undefined && nodeOptional ? undefined : requireSnapshotNode(snapshot, args?.nodeId)
     if (node?.blocked) fail(ERROR_CODES.INPUT_BLOCKED, 'File inputs cannot be clicked or typed into')
     await operation(session, snapshot, node)
@@ -1715,6 +1765,7 @@ export class AgentBrowserHost extends EventEmitter {
       const url = frameTree?.frameTree?.frame?.url ?? target?.targetInfo?.url ?? 'about:blank'
       const origin = originOf(url) ?? (url.startsWith('about:') ? 'about:blank' : 'unknown')
       session.mainFrameId = frameTree?.frameTree?.frame?.id ?? session.mainFrameId
+      session.mainLoaderId = frameTree?.frameTree?.frame?.loaderId ?? session.mainLoaderId
       if (session.mainFrameId) session.frameOrigins.set(session.mainFrameId, origin)
       let capabilities = { ...DEFAULT_CAPABILITIES, crashScope: this.config.browserProcessScope, ...(session.status.capabilities ?? {}), ...this.proxyCapabilities(session.browser, session) }
       try {
@@ -1842,6 +1893,7 @@ export class AgentBrowserHost extends EventEmitter {
         const origin = originOf(frame.url) ?? 'unknown'
         if (frame.id) session.frameOrigins.set(frame.id, origin)
         if (isMain && !frame.parentId) {
+          if (frame.loaderId) session.mainLoaderId = frame.loaderId
           session.status.ready = false
           session.status.url = frame.url
           session.status.origin = origin

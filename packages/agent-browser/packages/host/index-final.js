@@ -50,6 +50,8 @@ var init_errors = __esm({
       APPROVAL_REPLAYED: "APPROVAL_REPLAYED",
       APPROVAL_MISMATCH: "APPROVAL_MISMATCH",
       ORIGIN_DENIED: "ORIGIN_DENIED",
+      // 批过之后页面自己换了 origin（与「从没批过」的 ORIGIN_DENIED 分家，见 docs/ORIGIN-C-20261214.md）。
+      ORIGIN_CHANGED: "ORIGIN_CHANGED",
       NAVIGATION_BLOCKED: "NAVIGATION_BLOCKED",
       NAVIGATION_TIMEOUT: "NAVIGATION_TIMEOUT",
       STALE_SNAPSHOT: "STALE_SNAPSHOT",
@@ -79,6 +81,7 @@ var init_errors = __esm({
       [ERROR_CODES.APPROVAL_REPLAYED]: "Origin approval has already been used",
       [ERROR_CODES.APPROVAL_MISMATCH]: "Origin approval does not match this request",
       [ERROR_CODES.ORIGIN_DENIED]: "The requested origin is not allowed",
+      [ERROR_CODES.ORIGIN_CHANGED]: "The page moved to a different origin after it was approved; re-approve before acting",
       [ERROR_CODES.NAVIGATION_BLOCKED]: "Navigation was blocked by policy",
       [ERROR_CODES.NAVIGATION_TIMEOUT]: "Navigation timed out",
       [ERROR_CODES.STALE_SNAPSHOT]: "The snapshot is stale; capture a fresh snapshot",
@@ -1806,7 +1809,7 @@ function cancelledError(method) {
   return new HostError(ERROR_CODES.CANCELLED, "Operation cancelled", { method });
 }
 var CdpPipeClient = class {
-  constructor({ input, output, onEvent, timeoutMs = 1e4, maxMessageBytes = 16 * 1024 * 1024, startupMethods = [] }) {
+  constructor({ input, output, onEvent, timeoutMs = 1e4, maxMessageBytes = 16 * 1024 * 1024, startupMethods = [], closeDetails = null }) {
     if (!input || !output || typeof input.write !== "function" || typeof output.on !== "function") {
       throw new TypeError("CdpPipeClient requires readable and writable streams");
     }
@@ -1823,6 +1826,7 @@ var CdpPipeClient = class {
     this.closed = false;
     this.attachmentGeneration = /* @__PURE__ */ new Map();
     this.detachedSessions = /* @__PURE__ */ new Set();
+    this.closeDetails = closeDetails;
     this.onData = (chunk) => this.handleChunk(chunk);
     this.onError = (error) => this.closeWithError(error);
     this.onClose = () => this.closeWithError(new HostError(ERROR_CODES.CONNECTION_LOST, "CDP pipe closed"));
@@ -1857,7 +1861,7 @@ var CdpPipeClient = class {
     return generation === void 0 || generation === null || this.attachmentGeneration.get(sessionId) === generation;
   }
   send(method, params = {}, sessionId, signal, { attachmentGeneration } = {}) {
-    if (this.closed) return Promise.reject(new HostError(ERROR_CODES.CONNECTION_LOST, "CDP pipe is closed"));
+    if (this.closed) return Promise.reject(this.withLaunchCause(new HostError(ERROR_CODES.CONNECTION_LOST, "CDP pipe is closed")));
     if (signal?.aborted) return Promise.reject(cancelledError(method));
     const startupAllowed = this.startup && this.startupMethods.has(method);
     if (!CDP_METHOD_ALLOWLIST.has(method) && !startupAllowed) {
@@ -1902,7 +1906,7 @@ var CdpPipeClient = class {
       };
       timer = setTimeout(() => {
         this.pending.delete(id);
-        entry.reject(new HostError(ERROR_CODES.CDP_ERROR, "CDP command timed out", { method }));
+        entry.reject(this.withLaunchCause(new HostError(ERROR_CODES.CDP_ERROR, "CDP command timed out", { method })));
       }, this.timeoutMs);
       this.pending.set(id, entry);
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -1914,12 +1918,12 @@ var CdpPipeClient = class {
         this.input.write(payload, (error) => {
           if (error) {
             this.pending.delete(id);
-            entry.reject(cdpError(method, error));
+            entry.reject(this.withLaunchCause(cdpError(method, error)));
           }
         });
       } catch (error) {
         this.pending.delete(id);
-        entry.reject(cdpError(method, error));
+        entry.reject(this.withLaunchCause(cdpError(method, error)));
       }
     });
   }
@@ -1979,8 +1983,34 @@ var CdpPipeClient = class {
       }
     }
   }
+  /** Attach the launch snapshot to a transport error. Never throws, never
+   *  replaces what is already there, and stays silent when no launcher context
+   *  was supplied (so a plain pipe keeps its original error shape). */
+  withLaunchCause(error) {
+    if (!error || !this.closeDetails) return error;
+    let startup;
+    try {
+      startup = typeof this.closeDetails === "function" ? this.closeDetails() : this.closeDetails;
+    } catch {
+      return error;
+    }
+    if (!startup) return error;
+    if (error.details && error.details.startup === void 0) {
+      try {
+        error.details = { ...error.details, startup };
+      } catch {
+      }
+    } else if (!error.details) {
+      try {
+        error.details = { startup };
+      } catch {
+      }
+    }
+    return error;
+  }
   closeWithError(error) {
     if (this.closed) return;
+    error = this.withLaunchCause(error);
     this.closed = true;
     this.output.off("data", this.onData);
     this.output.off("error", this.onError);
@@ -2003,6 +2033,7 @@ var CdpPipeClient = class {
 init_errors();
 
 // packages/host/helper/sandbox-launch.mjs
+import fsSync from "node:fs";
 import { spawn, execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs2 from "node:fs/promises";
@@ -2676,6 +2707,66 @@ async function terminateHelper(context, ready, graceMs, inspect = processInfo) {
   while (Date.now() < killDeadline && await pidAlive(ready.helperPid)) await sleep(10);
   return !await pidAlive(ready.helperPid);
 }
+function readLaunchDiagnosticsSync(context, { ready = null, maxBytes = 8192 } = {}) {
+  const diagnostics = {
+    runtimeDir: context?.runtimeDir ?? null,
+    logPath: context?.logPath ?? null,
+    helperPid: ready?.helperPid ?? null,
+    chromiumPid: ready?.chromiumPid ?? null,
+    logSeen: false,
+    logBytes: 0,
+    logTail: null,
+    readySeen: false,
+    spawnSeen: false,
+    helperAlive: null,
+    chromiumAlive: null,
+    error: null
+  };
+  const probe = (pid) => {
+    if (!Number.isInteger(pid) || pid <= 0) return null;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return error.code === "EPERM";
+    }
+  };
+  try {
+    if (diagnostics.logPath) {
+      try {
+        const body = fsSync.readFileSync(diagnostics.logPath, "utf8");
+        diagnostics.logSeen = true;
+        diagnostics.logBytes = Buffer.byteLength(body, "utf8");
+        diagnostics.logTail = diagnostics.logBytes > maxBytes ? body.slice(-maxBytes) : body;
+      } catch (error) {
+        if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) throw error;
+        diagnostics.logSeen = false;
+        diagnostics.logError = error.code;
+      }
+    }
+    for (const [key, fileKey] of [["readySeen", "readyPath"], ["spawnSeen", "spawnPath"]]) {
+      const file = context?.[fileKey];
+      if (!file) continue;
+      try {
+        fsSync.accessSync(file, fsSync.constants.R_OK);
+        diagnostics[key] = true;
+      } catch {
+        diagnostics[key] = false;
+      }
+    }
+    if (diagnostics.helperPid == null && diagnostics.readySeen) {
+      try {
+        diagnostics.helperPid = JSON.parse(fsSync.readFileSync(context.readyPath, "utf8")).helperPid ?? null;
+      } catch {
+      }
+    }
+    diagnostics.helperAlive = probe(diagnostics.helperPid);
+    diagnostics.chromiumAlive = probe(diagnostics.chromiumPid);
+  } catch (error) {
+    diagnostics.error = `${error.code ?? error.name ?? "Error"}: ${error.message}`;
+  }
+  return diagnostics;
+}
 async function removeRuntimeDirectory(context) {
   const runtimeDir = path2.resolve(context.runtimeDir);
   const parent = path2.dirname(runtimeDir);
@@ -2764,6 +2855,12 @@ function makeLaunch(context, ready, socket) {
   let disposed = false;
   let disposePromise;
   let disposeError;
+  let startupDiagnostics;
+  const snapshotStartupDiagnostics = () => {
+    if (startupDiagnostics) return startupDiagnostics;
+    startupDiagnostics = readLaunchDiagnosticsSync(context, { ready });
+    return startupDiagnostics;
+  };
   const dispose = () => {
     if (disposePromise) return disposePromise;
     disposed = true;
@@ -2772,11 +2869,13 @@ function makeLaunch(context, ready, socket) {
     return disposePromise;
   };
   socket.once("close", () => {
+    snapshotStartupDiagnostics();
     dispose().catch((error) => {
       disposeError = error;
     });
   });
   socket.once("error", () => {
+    snapshotStartupDiagnostics();
     dispose().catch((error) => {
       disposeError = error;
     });
@@ -2791,6 +2890,11 @@ function makeLaunch(context, ready, socket) {
     get disposeError() {
       return disposeError;
     },
+    // undefined until the pipe dies: a healthy launch must not look "diagnosed".
+    get startupDiagnostics() {
+      return startupDiagnostics;
+    },
+    snapshotStartupDiagnostics,
     dispose,
     close: dispose
   };
@@ -2804,6 +2908,9 @@ async function launchSandboxChromium(options = {}) {
     const socket = await connectToHelper(context, ready, { timeoutMs: options.handshakeTimeoutMs ?? 5e3 });
     return makeLaunch(context, ready, socket);
   } catch (error) {
+    if (error && !error.startupDiagnostics) {
+      error.startupDiagnostics = readLaunchDiagnosticsSync(context, { ready });
+    }
     try {
       await cleanupLaunch(context, ready);
     } catch (cleanupError) {
@@ -3007,7 +3114,10 @@ var ChromiumProcess = class {
           output: this.socket,
           onEvent: (message) => this.config.onEvent?.(message),
           timeoutMs: this.config.cdpTimeoutMs ?? 1e4,
-          startupMethods: ["Browser.getVersion", "Browser.getBrowserCommandLine"]
+          startupMethods: ["Browser.getVersion", "Browser.getBrowserCommandLine"],
+          // The Linux leg reports WHY Chromium died through stderrTail; the
+          // macOS leg has no stderr, so hand it the helper's own stage log.
+          closeDetails: () => this.launch?.startupDiagnostics
         });
         this.socket.on("close", () => {
           if (!this.isClosing) this.crash(new HostError(ERROR_CODES.BROWSER_CRASHED, "Chromium helper connection closed"));
@@ -3067,6 +3177,12 @@ var ChromiumProcess = class {
         const head = raw.slice(0, 2e3).replace(/\s+/gu, " ").trim().slice(0, 600);
         error.details = { ...error.details ?? {}, stderrTail: raw.slice(-4e3), stderrHead: raw.slice(0, 2e3) };
         error.message = `${error.message} \u2014 Chromium stderr (first lines): ${head}`;
+      }
+      const startup = error.startupDiagnostics ?? this.launch?.startupDiagnostics;
+      if (startup && !error.details?.startup) {
+        error.details = { ...error.details ?? {}, startup };
+        const tail = String(startup.logTail ?? "").trim().split("\n").filter(Boolean).slice(-3).join(" | ");
+        if (tail) error.message = `${error.message} \u2014 helper log (last lines): ${tail}`;
       }
       throw error;
     }
@@ -4485,8 +4601,10 @@ function differenceLines(prior, current, options = {}) {
   for (let position = 0; position < priorKeys.length; position += 1) {
     if (nextSet.has(priorKeys[position])) continue;
     const identity = renderForLine(prior.lines?.[position]);
-    removed.push(identity);
-    lines.push(`- ${identity}`);
+    const priorId = options.stableNodeIds === true ? String((prior.nodeIds ?? [])[position] ?? "") : "";
+    const head = priorId ? `${priorId} ${identity}` : identity;
+    removed.push(head);
+    lines.push(`- ${head}`);
   }
   const used = added.length + removed.length + updatedCount;
   if (used === 0) {
@@ -4557,6 +4675,29 @@ function textOf(value, max = 160) {
   const text = String(value).replace(/\s+/gu, " ").trim();
   if (!text) return void 0;
   return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+}
+var IDENTITY_MAP_LIMIT = MAX_SNAPSHOT_NODES * 20;
+function stableNodeId(session, backendNodeId, documentKey, { enabled = true } = {}) {
+  if (!enabled) return { id: null, reset: false };
+  const cap = Number.isInteger(session.snapshotIdentityCap) && session.snapshotIdentityCap > 0 ? session.snapshotIdentityCap : IDENTITY_MAP_LIMIT;
+  let identity = session.snapshotIdentity;
+  if (identity === void 0 || identity.generation !== session.generation || identity.targetId !== session.targetId) {
+    identity = { generation: session.generation, targetId: session.targetId, byNode: /* @__PURE__ */ new Map(), sequence: 0 };
+    session.snapshotIdentity = identity;
+  }
+  const key = `${documentKey ?? "null"}#${backendNodeId}`;
+  const existing = identity.byNode.get(key);
+  if (existing !== void 0) return { id: existing, reset: false };
+  let reset = false;
+  if (identity.byNode.size >= cap) {
+    identity.byNode = /* @__PURE__ */ new Map();
+    identity.sequence = 0;
+    reset = true;
+  }
+  const allocated = `n${identity.sequence + 1}`;
+  identity.sequence += 1;
+  identity.byNode.set(key, allocated);
+  return { id: allocated, reset };
 }
 function disabledReductionStats(axNodes) {
   const eligibleCount = (Array.isArray(axNodes) ? axNodes : []).filter((node) => !node.ignored && node.backendDOMNodeId !== void 0 && !SKIP_ROLES.has(node.role?.value)).length;
@@ -4640,6 +4781,9 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
   const rawEligibleLength = swept ? reduction.eligibleBefore : unprojected.length;
   const nodes = [];
   const nodeMap = /* @__PURE__ */ new Map();
+  const stableIdsEnabled = snapshotDiff.stableNodeIds !== false;
+  const documentKey = stableIdsEnabled ? [session.mainFrameId, session.mainLoaderId].filter((value) => value !== void 0 && value !== null).join(":") || null : session.mainFrameId === void 0 ? null : String(session.mainFrameId);
+  let identityResetThisTick = false;
   let characters = 0;
   const truncation = {
     reason: null,
@@ -4653,7 +4797,10 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
       candidateWindow: Math.max(0, eligibleLength - candidates.length),
       nodeCap: 0,
       charCap: 0,
-      prunedBySweep: 0
+      prunedBySweep: 0,
+      // 不可寻址（bnd 非整数 / 同拍重复认领同一 bnd）：这样的节点即使进了画面也是死句柄，
+      // 稳定身份换代后一律挡在门外并**记账**（不许静默）。
+      unaddressable: 0
     }
   };
   let truncated = truncation.dropped.candidateWindow > 0;
@@ -4785,7 +4932,17 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
       break;
     }
     characters += addedCharacters;
-    const nodeId = `n${nodes.length + 1}`;
+    if (stableIdsEnabled && !Number.isInteger(ax.backendDOMNodeId)) {
+      truncation.dropped.unaddressable += 1;
+      continue;
+    }
+    const identity = stableNodeId(session, ax.backendDOMNodeId, documentKey, { enabled: stableIdsEnabled });
+    if (identity.reset) identityResetThisTick = true;
+    const nodeId = identity.id ?? `n${nodes.length + 1}`;
+    if (stableIdsEnabled && nodeMap.has(nodeId)) {
+      truncation.dropped.unaddressable += 1;
+      continue;
+    }
     const publicNode = {
       nodeId,
       role,
@@ -4814,10 +4971,11 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
   const snapshotId = randomUUID2();
   const rendered = renderSnapshot(nodes.map((node) => ({ ...node, key: nodeMap.get(node.nodeId)?.backendNodeId })));
   const fullNodes = nodes;
-  const documentKey = session.mainFrameId === void 0 ? null : String(session.mainFrameId);
-  let difference = differenceLines(session.snapshotRender, rendered, {
+  const baselineForDiff = identityResetThisTick ? void 0 : session.snapshotRender;
+  let difference = differenceLines(baselineForDiff, rendered, {
     currentGeneration: session.generation,
     currentDocumentKey: documentKey,
+    stableNodeIds: stableIdsEnabled,
     // 基线若不是"当前这张快照"（被别的路径换掉/失效过），弃用它、当没有基线。
     currentSnapshotId: session.snapshot?.snapshotId,
     ...snapshotDiff
@@ -5139,6 +5297,9 @@ var AgentBrowserHost = class extends EventEmitter {
       differenceRatioDenominator: DIFFERENCE_BYTE_GATE.ratioDenominator,
       // 差量闸 · 差分化交付（消费端只回骨架+差分行）。默认关：先量，别先改。
       deltaDelivery: false,
+      // SYNC-ID-20261214 · 跨拍稳定 nodeId（画面句柄仍是 n<seq>，由 (documentKey, backendNodeId)
+      // 别名表给连续性）。这是**行为变更**（号不再随插入位移），按惯例留一键回退：false = 逐字回位置号。
+      stableNodeIds: true,
       cdpTimeoutMs: 1e4,
       navigationTimeoutMs: NAVIGATION_TIMEOUT_MS,
       browserProcessScope: "session",
@@ -5148,6 +5309,10 @@ var AgentBrowserHost = class extends EventEmitter {
       proxyMaxConnections: 256,
       ephemeralAssets: true,
       allowObservationDuringUserControl: false,
+      // origin 每动作前置·影子记账（只记账不拦截）：originShadowRecord=true 时每动作重判 origin，
+      // 落在未批 origin ⇒ 只发一条结构化记账（origin/动作/批准集/wouldBlock/时刻），动作照旧放行。
+      // 缺省关：不配置 = 与未贴补丁逐字节同行为；打开也**永不拦截**（纯旁路）。生产启用需维护者另行授权。
+      originShadowRecord: false,
       blockPrivateNetwork: true,
       allowedPrivateOrigins: [],
       blockPopups: true,
@@ -5212,6 +5377,9 @@ var AgentBrowserHost = class extends EventEmitter {
     }
     if (typeof this.config.deltaDelivery !== "boolean") {
       fail(ERROR_CODES.INVALID_ARGUMENT, "deltaDelivery must be a boolean");
+    }
+    if (typeof this.config.stableNodeIds !== "boolean") {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "stableNodeIds must be a boolean");
     }
     if (!["block-sensitive", "same-origin", "allow"].includes(this.config.subresourcePolicy)) {
       fail(ERROR_CODES.INVALID_ARGUMENT, "subresourcePolicy is invalid");
@@ -5418,6 +5586,31 @@ var AgentBrowserHost = class extends EventEmitter {
   assertAgentControl(session, { observation = false } = {}) {
     if (session.control !== "agent" && !(observation && this.config.allowObservationDuringUserControl)) {
       fail(ERROR_CODES.USER_CONTROL, "The user currently controls this page; resume the agent first");
+    }
+  }
+  recordOriginChangeShadow(session, action) {
+    if (this.config.originShadowRecord !== true) return;
+    try {
+      if (session.control !== "agent") return;
+      const origin = session.status?.origin;
+      if (!origin || origin === "about:blank" || origin === "unknown" || origin === "about:srcdoc") return;
+      const approved = this.approvedOrigins.get(session.sessionId) ?? /* @__PURE__ */ new Set();
+      if (approved.has(origin)) return;
+      this.originShadowHits = (this.originShadowHits ?? 0) + 1;
+      const record = {
+        schema: "origin-shadow-record/v1",
+        at: (/* @__PURE__ */ new Date()).toISOString(),
+        epochMs: Date.now(),
+        sessionId: session.sessionId,
+        action,
+        origin,
+        approved: [...approved].sort(),
+        wouldBlock: true,
+        enforced: false
+      };
+      this.emit("origin-shadow-record", session.sessionId, record);
+      this.logger?.warn?.("agent-browser: origin-shadow-record", record);
+    } catch {
     }
   }
   bumpGeneration(session) {
@@ -5958,6 +6151,11 @@ var AgentBrowserHost = class extends EventEmitter {
         serviceWorkerGuardSessions: /* @__PURE__ */ new Set(),
         snapshot: void 0,
         snapshotCounter: 0,
+        // ⚑ 稳定 nodeId 的文档作用域（SYNC-ID-20261214）：mainLoaderId 随每次装载而变，
+        //   与 mainFrameId 拼成 documentKey ⇒ reload/换页 ⇒ 号表换命名空间（实测：同 target 内号不复用，
+        //   但 renderer 换代时生成器可能重启 ⇒ 只有按文档隔离才堵死"同号不同元素"）。
+        mainLoaderId: void 0,
+        snapshotIdentity: void 0,
         // 差分行基线（上一拍的稳定身份 + 渲染行）。每次 invalidateSnapshot / 新会话都必须清空，
         // 否则会拿旧页当基线（见 invalidateSnapshot 的注释）。
         snapshotRender: void 0,
@@ -6314,7 +6512,9 @@ var AgentBrowserHost = class extends EventEmitter {
         gateMode: this.config.differenceGate,
         floorBytes: this.config.differenceFloorBytes,
         ratioNumerator: this.config.differenceRatioNumerator,
-        ratioDenominator: this.config.differenceRatioDenominator
+        ratioDenominator: this.config.differenceRatioDenominator,
+        // SYNC-ID-20261214 · 跨拍稳定身份开关（别名表 + removed 行带上一拍稳定号）。
+        stableNodeIds: this.config.stableNodeIds !== false
       },
       // 差量闸：差分化交付总开关（默认 false ⇒ 只算账不兑现；byte 闸 + true 才少发 nodes）。
       delta: { enabled: this.config.deltaDelivery === true }
@@ -6336,7 +6536,7 @@ var AgentBrowserHost = class extends EventEmitter {
         modifiers: 0
       });
       await this.runInputCommands(session, commands, signal);
-    });
+    }, { originShadowAction: "click" });
   }
   async type(agent, args, signal) {
     if (!args || typeof args.text !== "string" || args.text.length > MAX_TEXT_INPUT_CHARS) {
@@ -6352,7 +6552,7 @@ var AgentBrowserHost = class extends EventEmitter {
         ...textEventCommands({ kind: "text", text: args.text })
       ];
       await this.runInputCommands(session, commands, signal);
-    });
+    }, { originShadowAction: "type" });
   }
   async scroll(agent, args, signal) {
     const deltaX = finiteNumber(args?.deltaX ?? 0, "deltaX");
@@ -6376,12 +6576,13 @@ var AgentBrowserHost = class extends EventEmitter {
         deltaY,
         modifiers: 0
       }), signal);
-    }, { nodeOptional: true });
+    }, { nodeOptional: true, originShadowAction: "scroll" });
   }
   async press(agent, args, signal) {
     if (!args || typeof args.key !== "string" || !args.key) fail(ERROR_CODES.INVALID_ARGUMENT, "press requires key");
     const session = await this.ensureSession(agent, signal);
     this.assertAgentControl(session);
+    this.recordOriginChangeShadow(session, "press");
     const snapshot = requireSnapshot(session, args);
     const event = {
       kind: "key",
@@ -6393,12 +6594,13 @@ var AgentBrowserHost = class extends EventEmitter {
     await this.runInputCommands(session, keyEventCommands(event), signal);
     return { ok: true, revision: session.revision, fence: session.fence };
   }
-  async runNodeAction(agent, args, signal, operation, { nodeOptional = false } = {}) {
+  async runNodeAction(agent, args, signal, operation, { nodeOptional = false, originShadowAction = "node-action" } = {}) {
     throwIfAborted(signal);
     this.assertLiveAgent(agent);
     const session = await this.ensureSession(agent, signal);
     this.assertAgentControl(session);
     const snapshot = requireSnapshot(session, args);
+    this.recordOriginChangeShadow(session, originShadowAction);
     const node = args?.nodeId === void 0 && nodeOptional ? void 0 : requireSnapshotNode(snapshot, args?.nodeId);
     if (node?.blocked) fail(ERROR_CODES.INPUT_BLOCKED, "File inputs cannot be clicked or typed into");
     await operation(session, snapshot, node);
@@ -6503,6 +6705,7 @@ var AgentBrowserHost = class extends EventEmitter {
       const url = frameTree?.frameTree?.frame?.url ?? target?.targetInfo?.url ?? "about:blank";
       const origin = originOf(url) ?? (url.startsWith("about:") ? "about:blank" : "unknown");
       session.mainFrameId = frameTree?.frameTree?.frame?.id ?? session.mainFrameId;
+      session.mainLoaderId = frameTree?.frameTree?.frame?.loaderId ?? session.mainLoaderId;
       if (session.mainFrameId) session.frameOrigins.set(session.mainFrameId, origin);
       let capabilities = { ...DEFAULT_CAPABILITIES, crashScope: this.config.browserProcessScope, ...session.status.capabilities ?? {}, ...this.proxyCapabilities(session.browser, session) };
       try {
@@ -6624,6 +6827,7 @@ var AgentBrowserHost = class extends EventEmitter {
         const origin = originOf(frame.url) ?? "unknown";
         if (frame.id) session.frameOrigins.set(frame.id, origin);
         if (isMain && !frame.parentId) {
+          if (frame.loaderId) session.mainLoaderId = frame.loaderId;
           session.status.ready = false;
           session.status.url = frame.url;
           session.status.origin = origin;
@@ -7699,6 +7903,10 @@ var Config = Schema.object({
   snapshotReduction: Schema.boolean().default(true),
   differenceLineBudget: Schema.number().step(1).min(1).max(200).default(32),
   differenceLines: Schema.boolean().default(true),
+  // 0.2.17 · 跨拍稳定 nodeId（src/snapshot.js 的别名表 + src/sweep.js 的 removed 行）。
+  // 键必须在**插件 Config schema** 里，否则 profile 写了会被宿主丢弃 ⇒ service 层有默认值也拨不动
+  // （0.2.15 的 F-02 教训：半接线 = 假开关）。默认 true = 本件的行为变更本身；false 逐字回位置号。
+  stableNodeIds: Schema.boolean().default(true),
   // 0.2.15 · 差量闸 差量闸的配置面（F-02 修复：round-2 五键此前**只在 service 层**，写进
   // cordis.patch.yml 会被宿主 schema 丢弃 ⇒ 半接线，shadow 采账在现网根本拨不动）。
   // 界照 protocol.js：模式表 = DIFFERENCE_GATE_MODES；地板/比率默认 = DIFFERENCE_BYTE_GATE。
@@ -7722,6 +7930,8 @@ var Config = Schema.object({
   proxyMaxConnections: Schema.number().min(1).max(65536).default(256),
   allowObservationDuringUserControl: Schema.boolean().default(false),
   blockPrivateNetwork: Schema.boolean().default(true),
+  // origin 每动作前置·影子记账（docs/ORIGIN-C-20261214.md）：缺省关；开=只记账不拦截（纯旁路）。
+  originShadowRecord: Schema.boolean().default(false),
   allowedPrivateOrigins: Schema.array(Schema.string()).default([]),
   blockPopups: Schema.boolean().default(true),
   blockWebRtcScripts: Schema.boolean().default(true),

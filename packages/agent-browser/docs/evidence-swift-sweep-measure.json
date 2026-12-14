@@ -17,9 +17,9 @@
     "live/ListMarker": 2
   },
   "preSweep": {
-    "snapshotJsonBytes": 11737,
+    "snapshotJsonBytes": 11755,
     "nodesJsonBytes": 10693,
-    "observabilityBytes": 714,
+    "observabilityBytes": 732,
     "nodes": 81,
     "chars": 242,
     "cdpCalls": 167,
@@ -57,7 +57,8 @@
         "candidateWindow": 0,
         "nodeCap": 0,
         "charCap": 0,
-        "prunedBySweep": 0
+        "prunedBySweep": 0,
+        "unaddressable": 0
       }
     },
     "difference": {
@@ -87,9 +88,9 @@
     ]
   },
   "swept": {
-    "snapshotJsonBytes": 8524,
-    "nodesJsonBytes": 7389,
-    "observabilityBytes": 805,
+    "snapshotJsonBytes": 8544,
+    "nodesJsonBytes": 7391,
+    "observabilityBytes": 823,
     "nodes": 53,
     "chars": 242,
     "cdpCalls": 111,
@@ -132,7 +133,8 @@
         "candidateWindow": 0,
         "nodeCap": 0,
         "charCap": 0,
-        "prunedBySweep": 2
+        "prunedBySweep": 2,
+        "unaddressable": 0
       }
     },
     "difference": {
@@ -177,7 +179,7 @@
       "addedCount": 0,
       "removedCount": 0,
       "updatedCount": 0,
-      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8"
+      "baseSnapshotId": "70a6e59a-73c0-4d7a-84cb-ac2f8476b977"
     },
     "secondShotSamePage": {
       "available": true,
@@ -188,54 +190,118 @@
       "addedCount": 0,
       "removedCount": 0,
       "updatedCount": 0,
-      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8"
+      "baseSnapshotId": "70a6e59a-73c0-4d7a-84cb-ac2f8476b977"
     },
     "afterOneEdit": {
       "available": true,
       "reason": "changed",
       "lines": [
-        "~ n2 button \"唯一按钮\" @42.66,37.5 53.33x19 -> button \"唯一按钮（改了）\" @69.32,37.5 106.64x19",
-        "+ n3 StaticText \"唯一按钮（改了）\" @69.32,37.5 106.64x15",
-        "- StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
+        "~ n72 button \"唯一按钮\" @42.66,37.5 53.33x19 -> button \"唯一按钮（改了）\" @69.32,37.5 106.64x19",
+        "+ n82 StaticText \"唯一按钮（改了）\" @69.32,37.5 106.64x15",
+        "- n77 StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
       ],
       "added": [
-        "n3"
+        "n82"
       ],
       "removed": [
-        "StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
+        "n77 StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
       ],
       "addedCount": 1,
       "removedCount": 1,
       "updatedCount": 1,
-      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8",
+      "baseSnapshotId": "70a6e59a-73c0-4d7a-84cb-ac2f8476b977",
       "budget": {
         "limit": 32,
         "used": 3
       }
     },
     "reductionDisabled": {
-      "available": false,
-      "reason": "budget-exceeded",
-      "lines": [],
-      "added": [],
-      "removed": [],
-      "addedCount": 0,
-      "removedCount": 0,
-      "updatedCount": 51,
-      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8",
+      "available": true,
+      "reason": "changed",
+      "lines": [
+        "+ n2 group @378,37.5 740x25",
+        "+ n9 group @378,217 740x20",
+        "+ n10 group @378,237 740x20",
+        "+ n11 group @378,257 740x20",
+        "+ n12 group @378,277 740x20",
+        "+ n13 group @378,297 740x20",
+        "+ n14 group @378,317 740x20",
+        "+ n15 group @378,337 740x20",
+        "+ n16 group @378,357 740x20",
+        "+ n17 group @378,377 740x20",
+        "+ n18 group @378,397 740x20",
+        "+ n19 group @378,417 740x20",
+        "+ n20 group @378,437 740x20",
+        "+ n21 group @378,457 740x20",
+        "+ n22 group @378,477 740x20",
+        "+ n23 group @378,497 740x20",
+        "+ n24 group @378,517 740x20",
+        "+ n25 group @378,537 740x20",
+        "+ n26 group @378,557 740x20",
+        "+ n27 group @378,577 740x20",
+        "+ n28 group @378,597 740x20",
+        "+ n29 group @378,617 740x20",
+        "+ n30 group @378,637 740x20",
+        "+ n31 group @378,657 740x20",
+        "+ n32 group @378,677 740x20",
+        "+ n33 group @378,697 740x20",
+        "+ n34 group @378,37.5 740x25",
+        "+ n35 list @418,84 660x40",
+        "~ n72 button \"唯一按钮\" @42.66,37.5 53.33x19 -> button \"唯一按钮（改了）\" @69.32,37.5 106.64x19",
+        "+ n82 StaticText \"唯一按钮（改了）\" @69.32,37.5 106.64x15",
+        "- n77 StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
+      ],
+      "added": [
+        "n2",
+        "n9",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24",
+        "n25",
+        "n26",
+        "n27",
+        "n28",
+        "n29",
+        "n30",
+        "n31",
+        "n32",
+        "n33",
+        "n34",
+        "n35",
+        "n82"
+      ],
+      "removed": [
+        "n77 StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
+      ],
+      "addedCount": 29,
+      "removedCount": 1,
+      "updatedCount": 1,
+      "baseSnapshotId": "70a6e59a-73c0-4d7a-84cb-ac2f8476b977",
       "budget": {
         "limit": 32,
-        "used": 81
+        "used": 31
       }
     }
   },
   "perSnapshotBytes": {
-    "preSweepTotal": 11737,
+    "preSweepTotal": 11755,
     "preSweepNodesOnly": 10693,
-    "sweptTotal": 8524,
-    "sweptNodesOnly": 7389,
-    "observabilityBlocks": 805,
-    "netChange": -3213,
+    "sweptTotal": 8544,
+    "sweptNodesOnly": 7391,
+    "observabilityBlocks": 823,
+    "netChange": -3211,
     "allOffTotal": 10998,
     "allOffNodesOnly": 10693,
     "allOffKeysPresent": [],

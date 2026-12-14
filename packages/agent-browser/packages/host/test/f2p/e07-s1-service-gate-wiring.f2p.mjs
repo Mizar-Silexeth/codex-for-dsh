@@ -186,6 +186,12 @@ test('E07 Config 面：插件 schema parse 出的 shadow 必须能拨动服务�
     ['differenceFloorBytes', 1000],
     ['differenceRatioNumerator', 7],
     ['differenceRatioDenominator', 10],
+    // 0.2.17 · 跨拍稳定身份的**回退键**也必须走配置面：键只在 service.js 的默认值里、不在插件
+    // Config schema 里 ⇒ profile 写了被宿主丢弃，"false 回位置号"这条回退在现网拨不动（F-02 同族）。
+    ['stableNodeIds', true],
+    // 0.2.17 · origin 影子记账同理：键没声明进 Config ⇒ 「profile 写了 true 才记」这条启用路径
+    // 在现网根本拨不动（同族半接线）。缺省必须是 false——影子不得在无人点头时自己活。
+    ['originShadowRecord', false],
   ]) {
     assert.ok(key in bare, `${key} 未声明进 Config schema ⇒ 现网 cordis 会把它丢掉（shadow 采账在配置面拨不动）`)
     assert.deepEqual(bare[key], want, `${key} 的默认值必须照 protocol.js/service.js 的口径（实测 ${bare[key]}）`)

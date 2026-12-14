@@ -14,8 +14,8 @@ after(() => fs.rm(artifactTemp, { recursive: true, force: true }))
 const Artifact = await import(pathToFileURL(artifactPath))
 
 // 本轮合入的版本下限，提到模块作用域：既给下面的产物杆用，也给"host/tools 两树下限逐字相等"
-// 的跨版配对杆用（两处读同一个来源，防一根改了另一根没跟着改）。0.2.16 = 清扫降载 + 差量闸配置面 + 审查修复。
-const MIN_VERSION = [0, 2, 16]
+// 的跨版配对杆用（两处读同一个来源，防一根改了另一根没跟着改）。0.2.17 = 跨拍稳定身份 + 启动取证 + origin 影子记账。
+const MIN_VERSION = [0, 2, 17]
 
 class ArtifactCdp {
   constructor() {
@@ -60,12 +60,12 @@ test('production Host export contains the AB-5/AB-3/AB-10/AB-11 fixes', async ()
   // 字面量证明不了任何事——产物 index-final.js 里根本没有版本串可比对（现查 `0` 命中）。
   // 真正要防的失效是「**打进包的是比预期更旧的树**」，所以改判成下限 + 形态两条：
   //   ① 必须是 x.y.z 纯数字 semver（挡住 0.2.8-sidebar-p2 这类带后缀的临时件被当正式版）；
-  //   ② 必须 ≥ 0.2.16（0.2.16 = Swift 清扫九道适配 + 截断/降载/差分行可观测性；低于它 ⇒ 这次构建不含本轮能力，红）。
+  //   ② 必须 ≥ 0.2.17（0.2.17 = 跨拍稳定 nodeId + 启动失败取证 + origin 影子记账件；低于它 ⇒ 这次构建不含本轮能力，红）。
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/u, `pkg.version 必须是纯数字 semver，实得 ${pkg.version}`)
   const parts = pkg.version.split('.').map(Number)
   // 逐位比较（高位优先）：写成数值三元比较而不是拼数，避免 0.1.99 这类被拼成"不小于 0.2.13"的假绿。
   const cmp = parts.reduce((acc, part, index) => acc !== 0 ? acc : part - MIN_VERSION[index], 0)
-  assert.ok(cmp >= 0, `pkg.version ${pkg.version} 低于本轮合入下限 0.2.16 ⇒ 产物不含 0.2.16 的能力`)
+  assert.ok(cmp >= 0, `pkg.version ${pkg.version} 低于本轮合入下限 ${MIN_VERSION.join('.')} ⇒ 产物不含该版本的能力`)
   assert.equal(pkg.scripts.prepack, 'npm run build && npm run check')
 })
 

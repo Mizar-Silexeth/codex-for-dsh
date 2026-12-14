@@ -1,3 +1,4 @@
+import fsSync from 'node:fs'
 import { spawn, execFile } from 'node:child_process'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -756,6 +757,83 @@ async function terminateHelper(context, ready, graceMs, inspect = processInfo) {
   return !(await pidAlive(ready.helperPid))
 }
 
+/**
+ * Snapshot, synchronously, what the launch looked like at the instant its pipe
+ * died — the helper's own stage log plus the process identity it recorded.
+ *
+ * Why synchronous and why called before cleanup: `helper.log` is the only record
+ * of how far the helper got ("helper starting", "Chromium spawned pid=", "helper
+ * rejected or timed out before Host handshake", an execv failure reason), and
+ * dispose() -> cleanupLaunch() -> removeRuntimeDirectory() deletes the directory
+ * that holds it. An async read started after that deletion returns nothing, which
+ * is why the CI failure surfaced as `details: {}`.
+ *
+ * Never throws: a diagnostic path that can fail is a diagnostic path that will
+ * swallow the real error.
+ */
+export function readLaunchDiagnosticsSync(context, { ready = null, maxBytes = 8192 } = {}) {
+  const diagnostics = {
+    runtimeDir: context?.runtimeDir ?? null,
+    logPath: context?.logPath ?? null,
+    helperPid: ready?.helperPid ?? null,
+    chromiumPid: ready?.chromiumPid ?? null,
+    logSeen: false,
+    logBytes: 0,
+    logTail: null,
+    readySeen: false,
+    spawnSeen: false,
+    helperAlive: null,
+    chromiumAlive: null,
+    error: null,
+  }
+  const probe = pid => {
+    if (!Number.isInteger(pid) || pid <= 0) return null
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (error) {
+      // EPERM means the pid exists but belongs to somebody else: still alive.
+      return error.code === 'EPERM'
+    }
+  }
+  try {
+    if (diagnostics.logPath) {
+      // A missing helper.log is ABSENCE, not a diagnostic failure: the caller is
+      // already carrying the real error and must keep it.
+      try {
+        const body = fsSync.readFileSync(diagnostics.logPath, 'utf8')
+        diagnostics.logSeen = true
+        diagnostics.logBytes = Buffer.byteLength(body, 'utf8')
+        diagnostics.logTail = diagnostics.logBytes > maxBytes ? body.slice(-maxBytes) : body
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code)) throw error
+        diagnostics.logSeen = false
+        diagnostics.logError = error.code
+      }
+    }
+    for (const [key, fileKey] of [['readySeen', 'readyPath'], ['spawnSeen', 'spawnPath']]) {
+      const file = context?.[fileKey]
+      if (!file) continue
+      try {
+        fsSync.accessSync(file, fsSync.constants.R_OK)
+        diagnostics[key] = true
+      } catch {
+        diagnostics[key] = false
+      }
+    }
+    if (diagnostics.helperPid == null && diagnostics.readySeen) {
+      try {
+        diagnostics.helperPid = JSON.parse(fsSync.readFileSync(context.readyPath, 'utf8')).helperPid ?? null
+      } catch { /* keep null: partial evidence is still evidence */ }
+    }
+    diagnostics.helperAlive = probe(diagnostics.helperPid)
+    diagnostics.chromiumAlive = probe(diagnostics.chromiumPid)
+  } catch (error) {
+    diagnostics.error = `${error.code ?? error.name ?? 'Error'}: ${error.message}`
+  }
+  return diagnostics
+}
+
 async function removeRuntimeDirectory(context) {
   const runtimeDir = path.resolve(context.runtimeDir)
   const parent = path.dirname(runtimeDir)
@@ -846,6 +924,16 @@ function makeLaunch(context, ready, socket) {
   let disposed = false
   let disposePromise
   let disposeError
+  // First writer wins, and it happens strictly before dispose() removes the
+  // runtime directory: the close listener installed below is registered before
+  // CdpPipeClient attaches its own, so this is the last moment the helper's
+  // stage log is guaranteed to still exist.
+  let startupDiagnostics
+  const snapshotStartupDiagnostics = () => {
+    if (startupDiagnostics) return startupDiagnostics
+    startupDiagnostics = readLaunchDiagnosticsSync(context, { ready })
+    return startupDiagnostics
+  }
   const dispose = () => {
     if (disposePromise) return disposePromise
     disposed = true
@@ -853,14 +941,17 @@ function makeLaunch(context, ready, socket) {
     disposePromise = cleanupLaunch(context, ready)
     return disposePromise
   }
-  socket.once('close', () => { dispose().catch(error => { disposeError = error }) })
-  socket.once('error', () => { dispose().catch(error => { disposeError = error }) })
+  socket.once('close', () => { snapshotStartupDiagnostics(); dispose().catch(error => { disposeError = error }) })
+  socket.once('error', () => { snapshotStartupDiagnostics(); dispose().catch(error => { disposeError = error }) })
   return {
     context,
     ready,
     socket,
     get disposed() { return disposed },
     get disposeError() { return disposeError },
+    // undefined until the pipe dies: a healthy launch must not look "diagnosed".
+    get startupDiagnostics() { return startupDiagnostics },
+    snapshotStartupDiagnostics,
     dispose,
     close: dispose,
   }
@@ -875,6 +966,13 @@ export async function launchSandboxChromium(options = {}) {
     const socket = await connectToHelper(context, ready, { timeoutMs: options.handshakeTimeoutMs ?? 5000 })
     return makeLaunch(context, ready, socket)
   } catch (error) {
+    // A start-up failure (HELPER_LAUNCH_TIMEOUT, HELPER_HANDSHAKE_*, CONNECT_*)
+    // is about to delete the runtime directory it just created. Take the stage
+    // log first, so the caller reports WHY the helper never answered instead of a
+    // bare timeout code.
+    if (error && !error.startupDiagnostics) {
+      error.startupDiagnostics = readLaunchDiagnosticsSync(context, { ready })
+    }
     try {
       await cleanupLaunch(context, ready)
     } catch (cleanupError) {

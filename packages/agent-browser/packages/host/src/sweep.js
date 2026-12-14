@@ -727,13 +727,16 @@ export function differenceLines(prior, current, options = {}) {
   }
   for (let position = 0; position < priorKeys.length; position += 1) {
     if (nextSet.has(priorKeys[position])) continue
-    // F-06（审查）· removed 绝不裸发上一拍位置号：上一拍的 n1 在本拍很可能指着一个**活元素**
-    // （作者自己的证据件里就有 added:['n3'] 与 removed:['n3'] 同拍相等、而 n3 活着）。
-    // 跨拍稳定 nodeId（a09/b01/b02 族）就位前，removed 行携带**可读身份**（role+name+几何摘要），
-    // 它属于 baseSnapshotId 那一拍——语义与文档一致优先于省字节。
+    // F-06（审查）· removed 绝不裸发上一拍**位置号**：位置身份下上一拍的 n1 在本拍很可能指着一个**活元素**。
+    // ── SYNC-ID-20261214 重锚 ──
+    // 调用方声明 `stableNodeIds:true`（上一拍的号是**元素固定号**，只增不复用）时，removed 行
+    // **前置上一拍的稳定号**：模型这才真能"拿这个号去基线里删对应那行"，removed 从可读说明
+    // 升级成可操作指令。回退态（缺省/false）逐字保持修复轮形状：只发 role+name+几何的可读身份。
     const identity = renderForLine(prior.lines?.[position])
-    removed.push(identity)
-    lines.push(`- ${identity}`)
+    const priorId = options.stableNodeIds === true ? String((prior.nodeIds ?? [])[position] ?? '') : ''
+    const head = priorId ? `${priorId} ${identity}` : identity
+    removed.push(head)
+    lines.push(`- ${head}`)
   }
   const used = added.length + removed.length + updatedCount
   if (used === 0) {

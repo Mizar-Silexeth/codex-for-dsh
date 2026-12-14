@@ -28,6 +28,10 @@ export const Config = Schema.object({
   snapshotReduction: Schema.boolean().default(true),
   differenceLineBudget: Schema.number().step(1).min(1).max(200).default(32),
   differenceLines: Schema.boolean().default(true),
+  // 0.2.17 · 跨拍稳定 nodeId（src/snapshot.js 的别名表 + src/sweep.js 的 removed 行）。
+  // 键必须在**插件 Config schema** 里，否则 profile 写了会被宿主丢弃 ⇒ service 层有默认值也拨不动
+  // （0.2.15 的 F-02 教训：半接线 = 假开关）。默认 true = 本件的行为变更本身；false 逐字回位置号。
+  stableNodeIds: Schema.boolean().default(true),
   // 0.2.15 · 差量闸 差量闸的配置面（F-02 修复：round-2 五键此前**只在 service 层**，写进
   // cordis.patch.yml 会被宿主 schema 丢弃 ⇒ 半接线，shadow 采账在现网根本拨不动）。
   // 界照 protocol.js：模式表 = DIFFERENCE_GATE_MODES；地板/比率默认 = DIFFERENCE_BYTE_GATE。
@@ -51,6 +55,8 @@ export const Config = Schema.object({
   proxyMaxConnections: Schema.number().min(1).max(65_536).default(256),
   allowObservationDuringUserControl: Schema.boolean().default(false),
   blockPrivateNetwork: Schema.boolean().default(true),
+  // origin 每动作前置·影子记账（docs/ORIGIN-C-20261214.md）：缺省关；开=只记账不拦截（纯旁路）。
+  originShadowRecord: Schema.boolean().default(false),
   allowedPrivateOrigins: Schema.array(Schema.string()).default([]),
   blockPopups: Schema.boolean().default(true),
   blockWebRtcScripts: Schema.boolean().default(true),

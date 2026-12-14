@@ -32,6 +32,8 @@ export const ERROR_CODES = Object.freeze({
   APPROVAL_REPLAYED: 'APPROVAL_REPLAYED',
   APPROVAL_MISMATCH: 'APPROVAL_MISMATCH',
   ORIGIN_DENIED: 'ORIGIN_DENIED',
+  // 批过之后页面自己换了 origin（与「从没批过」的 ORIGIN_DENIED 分家，见 docs/ORIGIN-C-20261214.md）。
+  ORIGIN_CHANGED: 'ORIGIN_CHANGED',
   NAVIGATION_BLOCKED: 'NAVIGATION_BLOCKED',
   NAVIGATION_TIMEOUT: 'NAVIGATION_TIMEOUT',
   STALE_SNAPSHOT: 'STALE_SNAPSHOT',
@@ -62,6 +64,7 @@ const PUBLIC_MESSAGES = Object.freeze({
   [ERROR_CODES.APPROVAL_REPLAYED]: 'Origin approval has already been used',
   [ERROR_CODES.APPROVAL_MISMATCH]: 'Origin approval does not match this request',
   [ERROR_CODES.ORIGIN_DENIED]: 'The requested origin is not allowed',
+  [ERROR_CODES.ORIGIN_CHANGED]: 'The page moved to a different origin after it was approved; re-approve before acting',
   [ERROR_CODES.NAVIGATION_BLOCKED]: 'Navigation was blocked by policy',
   [ERROR_CODES.NAVIGATION_TIMEOUT]: 'Navigation timed out',
   [ERROR_CODES.STALE_SNAPSHOT]: 'The snapshot is stale; capture a fresh snapshot',

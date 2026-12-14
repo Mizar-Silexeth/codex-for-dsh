@@ -62,7 +62,7 @@ function cancelledError(method) {
 }
 
 export class CdpPipeClient {
-  constructor({ input, output, onEvent, timeoutMs = 10_000, maxMessageBytes = 16 * 1024 * 1024, startupMethods = [] }) {
+  constructor({ input, output, onEvent, timeoutMs = 10_000, maxMessageBytes = 16 * 1024 * 1024, startupMethods = [], closeDetails = null }) {
     if (!input || !output || typeof input.write !== 'function' || typeof output.on !== 'function') {
       throw new TypeError('CdpPipeClient requires readable and writable streams')
     }
@@ -83,6 +83,9 @@ export class CdpPipeClient {
     // 就是打到别的 target。这里由管道自己在事件流上记世代，**不需要任何新调用点**（不是死代码）。
     this.attachmentGeneration = new Map()
     this.detachedSessions = new Set()
+    // Who the browser was, as the launcher saw it. Attached to every transport
+    // death below, because 'CDP pipe closed' with no cause cannot be triaged.
+    this.closeDetails = closeDetails
     this.onData = chunk => this.handleChunk(chunk)
     this.onError = error => this.closeWithError(error)
     this.onClose = () => this.closeWithError(new HostError(ERROR_CODES.CONNECTION_LOST, 'CDP pipe closed'))
@@ -121,7 +124,7 @@ export class CdpPipeClient {
   }
 
   send(method, params = {}, sessionId, signal, { attachmentGeneration } = {}) {
-    if (this.closed) return Promise.reject(new HostError(ERROR_CODES.CONNECTION_LOST, 'CDP pipe is closed'))
+    if (this.closed) return Promise.reject(this.withLaunchCause(new HostError(ERROR_CODES.CONNECTION_LOST, 'CDP pipe is closed')))
     if (signal?.aborted) return Promise.reject(cancelledError(method))
     const startupAllowed = this.startup && this.startupMethods.has(method)
     if (!CDP_METHOD_ALLOWLIST.has(method) && !startupAllowed) {
@@ -165,7 +168,7 @@ export class CdpPipeClient {
       }
       timer = setTimeout(() => {
         this.pending.delete(id)
-        entry.reject(new HostError(ERROR_CODES.CDP_ERROR, 'CDP command timed out', { method }))
+        entry.reject(this.withLaunchCause(new HostError(ERROR_CODES.CDP_ERROR, 'CDP command timed out', { method })))
       }, this.timeoutMs)
       // The timeout timer must stay REF'd while a request is in flight: an
       // unref'd timer is the sole resolution source for this promise, so a
@@ -183,12 +186,12 @@ export class CdpPipeClient {
         this.input.write(payload, error => {
           if (error) {
             this.pending.delete(id)
-            entry.reject(cdpError(method, error))
+            entry.reject(this.withLaunchCause(cdpError(method, error)))
           }
         })
       } catch (error) {
         this.pending.delete(id)
-        entry.reject(cdpError(method, error))
+        entry.reject(this.withLaunchCause(cdpError(method, error)))
       }
     })
   }
@@ -255,8 +258,33 @@ export class CdpPipeClient {
     }
   }
 
+  /** Attach the launch snapshot to a transport error. Never throws, never
+   *  replaces what is already there, and stays silent when no launcher context
+   *  was supplied (so a plain pipe keeps its original error shape). */
+  withLaunchCause(error) {
+    if (!error || !this.closeDetails) return error
+    let startup
+    try {
+      startup = typeof this.closeDetails === 'function' ? this.closeDetails() : this.closeDetails
+    } catch {
+      return error
+    }
+    if (!startup) return error
+    if (error.details && error.details.startup === undefined) {
+      try {
+        error.details = { ...error.details, startup }
+      } catch { /* a frozen error object is not worth failing the read for */ }
+    } else if (!error.details) {
+      try {
+        error.details = { startup }
+      } catch { /* ignore */ }
+    }
+    return error
+  }
+
   closeWithError(error) {
     if (this.closed) return
+    error = this.withLaunchCause(error)
     this.closed = true
     this.output.off('data', this.onData)
     this.output.off('error', this.onError)

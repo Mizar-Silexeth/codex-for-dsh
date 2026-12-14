@@ -66,6 +66,8 @@ export interface AgentBrowserTruncation {
     charCap: number
     /** 规则3 pruneEmptyDisabledElements 确认删掉的数量（属性核过：非凭据、非文件、非隐藏）。 */
     prunedBySweep?: number
+    /** SYNC-ID-20261214 · 不可寻址（bnd 非整数 / 同拍重复认领）被挡在画面外的节点数。 */
+    unaddressable?: number
   }
 }
 

@@ -24,13 +24,20 @@ The headline piece: a dedicated, non-focus-stealing **real Chromium page rendere
 - Six-field snapshot identity (`snapshotId/sessionId/targetId/generation/revision/fence`) — any staleness fails closed instead of clicking the wrong element
 - Codex-parity behaviors: handoff reasons, pre-click offscreen scrolling, buttons-bitmap input, snapshot credential redaction, 501-row truncation defense
 - Security layers: exact-origin approvals, private-network block + DNS pinning, per-Session egress proxy, WebRTC script guard, ServiceWorker policy, and a root-managed per-Session process firewall that is **on by default** (`firewallMode: required`; gid + setgid launcher + pf anchor — see the configuration note below for the no-root `best-effort` mode)
-- 551 unit/contract tests across this bundle (383 Host, 109 client, 59 tools), including firewall and setgid-launcher tests; `model-invocable skill` with routing evals
+- 578 unit/contract tests across this bundle (410 Host, 109 client, 59 tools), including firewall and setgid-launcher tests; `model-invocable skill` with routing evals
 
 ### 2 · Codex-style Computer Use — `packages/computer-use`
 One call returns **AX state + screenshot + semantic diff + facade-local usage**, over the platform-native accessibility bridge; plus a lazy Playwright-MCP provider (idle reclamation, host-wide cap) and monotonic guards that deny unsafe browser escape hatches. PTC sessions only, consent-gated, nothing leaves your machine.
 
 ### 3 · Browser Bridge — `packages/browser-bridge`
 Clean-room MV3 extension + Rust native host + DSH provider: **share a real tab of your own logged-in browser** with an agent under strict policy — session-scoped tab leases, one-shot approvals, heartbeat/reconnect, crash detach. Raw CDP, arbitrary JS, uploads/downloads and full tab enumeration are hard-off by default.
+
+## What's new in 0.2.17
+
+- **Snapshot ids address elements, not slots** — a node keeps its id across snapshots of the same document, so inserting a node no longer renumbers everything after it and a `difference.removed` line can finally name the thing it removed. Identity is scoped to (attachment, target, document): a reload or navigation opens a new namespace, numbers are never reused, and if the id table has to restart that tick ships the full snapshot instead of a diff. The handle format is unchanged and CDP's internal backend node id stays unexposed. `stableNodeIds:false` returns to positional ids verbatim. Measured cost: about 20 B per snapshot; the advertised sweep saving moved −3,213 B → −3,211 B. See `packages/agent-browser/docs/SYNC-ID-20261214.md`.
+- **A failed macOS launch now says why** — the sandbox helper's stage log is snapshotted *before* its runtime directory is cleaned, and attached at all five transport-death exits, so the intermittent `CDP pipe closed` with `details: {}` reports what the helper actually logged. Diagnostics only: the underlying cause is still open, and the Linux `stderrTail` path is unchanged. See `packages/agent-browser/docs/AB7-PORT-20261214.md`.
+- **Origin shadow accounting (off by default)** — `originShadowRecord:true` records, per action, that the page had moved to an unapproved origin, without blocking anything. It exists so the enforcement question can be settled with a week of real counts instead of an argument; the record is a 9-key whitelist carrying no URL path, page text or model input. See `packages/agent-browser/docs/ORIGIN-C-20261214.md`.
+- **Delta delivery still ships closed** — the identity prerequisite above removes the *correctness* objection, not the economics question: how much a skeleton-plus-diff actually saves on real DSH pages is still unmeasured, so `deltaDelivery:false` and `differenceGate:'count'` are unchanged.
 
 ## What's new in 0.2.16
 
@@ -60,7 +67,7 @@ npm pack --workspace codex-for-dsh-agent-browser   # -> codex-for-dsh-agent-brow
 dsh plugin --profile web add ./codex-for-dsh-agent-browser-<ver>.tgz
 ```
 
-**From a Release** ([v0.2.16](https://github.com/Mizar-Silexeth/codex-for-dsh/releases/tag/v0.2.16) contains the three tarballs + `SHA256SUMS.txt`):
+**From a Release** ([v0.2.17](https://github.com/Mizar-Silexeth/codex-for-dsh/releases/tag/v0.2.17) contains the three tarballs + `SHA256SUMS.txt`):
 
 ```bash
 # download the .tgz files from the latest Release, verify, then:
@@ -113,7 +120,7 @@ Zero telemetry, zero background traffic. Screenshots are temporary session asset
 git clone https://github.com/Mizar-Silexeth/codex-for-dsh && cd codex-for-dsh
 npm install            # workspaces link the three bundles and fetch DSH peers from npmjs
 npm run build          # tools tsc + esbuild bundles for Host and tools artifacts
-npm test               # 696 unit + contract tests (551 agent-browser, 29 computer-use, 116 browser-bridge); real-browser E2E runs when Chromium is present, otherwise prints an explicit skip reason
+npm test               # 723 unit + contract tests (578 agent-browser, 29 computer-use, 116 browser-bridge); real-browser E2E runs when Chromium is present, otherwise prints an explicit skip reason
 npm run check          # artifact + bundle metadata checks (run after build)
 ```
 

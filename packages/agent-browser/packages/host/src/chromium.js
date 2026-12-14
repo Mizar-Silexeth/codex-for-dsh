@@ -209,6 +209,9 @@ export class ChromiumProcess {
           onEvent: message => this.config.onEvent?.(message),
           timeoutMs: this.config.cdpTimeoutMs ?? 10_000,
           startupMethods: ['Browser.getVersion', 'Browser.getBrowserCommandLine'],
+          // The Linux leg reports WHY Chromium died through stderrTail; the
+          // macOS leg has no stderr, so hand it the helper's own stage log.
+          closeDetails: () => this.launch?.startupDiagnostics,
         })
         this.socket.on('close', () => {
           if (!this.isClosing) this.crash(new HostError(ERROR_CODES.BROWSER_CRASHED, 'Chromium helper connection closed'))
@@ -288,6 +291,14 @@ export class ChromiumProcess {
         const head = raw.slice(0, 2000).replace(/\s+/gu, ' ').trim().slice(0, 600)
         error.details = { ...(error.details ?? {}), stderrTail: raw.slice(-4000), stderrHead: raw.slice(0, 2000) }
         error.message = `${error.message} — Chromium stderr (first lines): ${head}`
+      }
+      // macOS: no stderr, but the launch carried the helper's stage log at the
+      // moment it was removed. Report the last lines instead of a bare code.
+      const startup = error.startupDiagnostics ?? this.launch?.startupDiagnostics
+      if (startup && !error.details?.startup) {
+        error.details = { ...(error.details ?? {}), startup }
+        const tail = String(startup.logTail ?? '').trim().split('\n').filter(Boolean).slice(-3).join(' | ')
+        if (tail) error.message = `${error.message} — helper log (last lines): ${tail}`
       }
       throw error
     }

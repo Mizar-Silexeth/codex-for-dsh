@@ -135,25 +135,25 @@ try {
     chromium: path.basename(String(executablePath)),
     axNodesTotal: axNodes.length,
     roleCensus,
-    接手态: before,
-    降载态: after,
-    全关态: allOff,
-    差分行: { 基线后第一拍: once.difference, 基线后第二拍: twice.difference, 改一处后: third.difference, 降载关闭时: reducedOffDifference },
-    每拍字节: {
-      接手态总: before.snapshotJsonBytes, 接手态仅节点: before.nodesJsonBytes,
-      降载态总: after.snapshotJsonBytes, 降载态仅节点: after.nodesJsonBytes,
-      可观测性件: after.observabilityBytes,
-      净变化: after.snapshotJsonBytes - before.snapshotJsonBytes,
+    preSweep: before,
+    swept: after,
+    allSwitchesOff: allOff,
+    difference: { firstShotAfterBaseline: once.difference, secondShotSamePage: twice.difference, afterOneEdit: third.difference, reductionDisabled: reducedOffDifference },
+    perSnapshotBytes: {
+      preSweepTotal: before.snapshotJsonBytes, preSweepNodesOnly: before.nodesJsonBytes,
+      sweptTotal: after.snapshotJsonBytes, sweptNodesOnly: after.nodesJsonBytes,
+      observabilityBlocks: after.observabilityBytes,
+      netChange: after.snapshotJsonBytes - before.snapshotJsonBytes,
       // F-08：全关态节点数必须 = 0.2.13 线性过滤态（都关 ⇒ 与接手态同源），三键在场数必须 0。
-      全关态总: allOff.snapshotJsonBytes, 全关态仅节点: allOff.nodesJsonBytes,
-      全关态三键在场: allOff.observabilityKeysPresent,
-      全关态节点数差: allOff.nodesJsonBytes - before.nodesJsonBytes,
+      allOffTotal: allOff.snapshotJsonBytes, allOffNodesOnly: allOff.nodesJsonBytes,
+      allOffKeysPresent: allOff.observabilityKeysPresent,
+      allOffNodeDelta: allOff.nodesJsonBytes - before.nodesJsonBytes,
     },
-    节省: {
-      节点数: before.nodes - after.nodes,
-      字符数: before.chars - after.chars,
-      CDP往返: before.cdpCalls - after.cdpCalls,
-      几何往返: before.geometryCalls - after.geometryCalls,
+    savings: {
+      nodes: before.nodes - after.nodes,
+      visibleCharacters: before.chars - after.chars,
+      cdpCalls: before.cdpCalls - after.cdpCalls,
+      geometryCalls: before.geometryCalls - after.geometryCalls,
     },
   }
   const strip = (value) => {

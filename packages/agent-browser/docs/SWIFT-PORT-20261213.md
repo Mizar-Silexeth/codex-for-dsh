@@ -130,9 +130,9 @@ Raw output: `docs/evidence-swift-sweep-measure.json`.
 | Metric | `reduce:false` | `reduce:true` | delta |
 |---|---:|---:|---:|
 | nodes in the snapshot | 81 | **53** | **−28 (−35 %)** |
-| snapshot JSON bytes (model-visible) | 11,737 | **8,524** | **−3,213 (−27 %)** |
-| └ nodes array alone | 10,693 | 7,389 | −3,304 |
-| └ the three observability blocks | 0 | **805** | +805 (this feature's own overhead) |
+| snapshot JSON bytes (model-visible) | 11,755 | **8,544** | **−3,211 (−27 %)** |
+| └ nodes array alone | 10,693 | 7,391 | −3,302 |
+| └ the three observability blocks | 0 | **823** | +823 (this feature's own overhead) |
 | visible text characters | 242 | 242 | **0** |
 | per-node CDP round trips | 167 | **111** | −56 (−33 %) |
 | └ `DOM.getBoxModel` | 83 | 53 | −30 |
@@ -145,7 +145,7 @@ Reading:
 
 1. The saving is dominated by node count and bytes: every DSH node carries four bounds numbers plus
    `nodeId` and `role`, so wrapper noise costs far more than the text it carries.
-2. The observability blocks cost 805 B **per snapshot**; net is still −3,213 B. `truncation` alone
+2. The observability blocks cost 823 B **per snapshot**; net is still −3,211 B. `truncation` alone
    (~200 B) is the only way to tell *why* a snapshot is short, so it stays whenever either switch is on.
 3. These numbers are **lower** than the −44 % / −36 % an earlier draft advertised. The gap is not
    measurement noise: it is exactly the portion of the saving that independent review showed to be
@@ -153,8 +153,15 @@ Reading:
    members). A smaller saving that survives contact with the threat model is the point.
 4. Difference lines are real and readable in the same run: two shots of the same page →
    `available:true, reason:'unchanged', lines:[]`; after editing one button's label → a `~ / + / -`
-   triple carrying identity and geometry; over budget → `reason:'budget-exceeded'` with **no lines at
-   all** and the full node set delivered.
+   triple carrying identity and geometry, whose `removed` line now names the id the element had in the
+   baseline; over budget → `reason:'budget-exceeded'` with **no lines at all** and the full node set
+   delivered.
+   0.2.17 changed one row of this reading, and it is recorded rather than smoothed over: with ids that
+   no longer move, switching the sweep off on a page already snapshotted with it on is a **smaller**
+   diff than it used to be (`changed`, 29 added / 1 removed / 1 updated = 31 lines against the budget
+   of 32) where on 0.2.16 the same tick reported 81 lines and was refused as `budget-exceeded`. The
+   refusal path is unchanged in code and still pinned by `S-06`; what moved is that positional ids used
+   to inflate a partial-restore diff into a fake full-tree change.
 5. Prefix cache: untouched. Only snapshot *results* changed shape; the tool table and guidance text did
    not, so this costs zero prompt-cache invalidation.
 

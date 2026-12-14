@@ -1,5 +1,6 @@
-# 0.2.13 发布候选三包。在本目录执行：shasum -a 256 -c SHA256SUMS.txt
-# 哈希是文件字节的校验值；换机器或重新打包后必须重算，不能引用旧数字。
-3165bb66cbea5dbe34c5917895c0a85217aab4a902c3292b5c82ed6e49e4d0ff  codex-for-dsh-agent-browser-0.2.13.tgz
-565cc2cf14a563ba61a8b48896e6013e6f4be88d2f6b716cc0ba6e875f59abbc  dsh-browser-bridge-bundle-0.2.13.tgz
-313889379cf443dbe3cfce3422fc6615c0bb789787ab8dac60290554dcae50b1  dsh-codex-computer-use-0.2.13.tgz
+# Current release: v0.2.17 (verify in this directory with: shasum -a 256 -c SHA256SUMS.txt)
+# Older releases: hashes live on their GitHub Release pages (v0.2.12/v0.2.13/v0.2.16 assets + SHA256SUMS.txt).
+# This file is regenerated on every release; never reference stale numbers from it.
+379a80c826a387f266a389e6b2f1f1db7c60ea78f0f1394e43323dfd27a30e07  codex-for-dsh-agent-browser-0.2.17.tgz
+cb2a1bac44955ff4fd2e35c7b0273506d2cc5a58cb82f473abfc33e464af58e5  dsh-codex-computer-use-0.2.17.tgz
+8d6aeaa52ecdd4178ff1f50514d2f4eb2ceda633f005c19cb3e446ab340a1c23  dsh-browser-bridge-bundle-0.2.17.tgz
