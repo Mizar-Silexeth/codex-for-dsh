@@ -10,6 +10,36 @@ export const SNAPSHOT_TTL_MS = 30_000
 export const MAX_SNAPSHOT_NODES = 200
 export const MAX_SNAPSHOT_CANDIDATES = MAX_SNAPSHOT_NODES * 5
 export const MAX_SNAPSHOT_CHARS = 20_000
+/**
+ * 差量闸 · 差分交付的**字节双闸**（替代"变更条数"闸作为判据）——来源标签必须是**发布线里存在的账**。
+ *
+ *   `internal-ledger` = 1000 B 地板与 7/10 比率帽出自**本仓逆向线自己的台账**：
+ *   本仓之外的逆向台账` §S4·M-401
+ *   （两个上游靶版本在合成树沙箱里的实测标定；**不是** Codex 发货文档里的常数）。
+ *   M-401 的双闸合取语义（行内留全，防止"查无此据"）：
+ *     出 diff ⇔ ( 新全量渲染字节 − 差量渲染字节 ≥ 1000 )   # 闸①，含等号；基线 = **新树**全量
+ *             ∧ ( 10 × 差量字节 ≤ 7 × 全量字节 )            # 闸②，差量 ≤ 全量 70%
+ *   标定形状：闸① 四档翻转全在"省 1000"（低一档省 999 ⇒ 全量）；闸② 夹逼在 48970/49160
+ *   之间（省 > 2100 仍被比率腿拦回）⇒ 两条闸各被反例钉过，**失败面是双向的**，单闸不可用。
+ *   ⚑ 为什么不是 `reference-calibrated`：Codex 侧的阈值语义至今**未关账**
+ *   （上游研究终稿的阈值一节 已把“600 行”这一猜测值打回，且判的是"行"不是"字节"）
+ *   ——给一个"参照件从未公布"的数贴"参照件标定"的标签 = 查无此据。台账里它们是实测标定；
+ *   借的是**本方测量到的形状**，DSH 自己的真页分布尚未标定（OP-03）⇒ 必须可配置、必须先
+ *   `gateMode:'shadow'` 记一批账。
+ *
+ *   `dsh-engineering` = 下面那条 `DIFFERENCE_COUNT_BUDGET.limit`（32 条变更）是 DSH 侧自定的
+ *   工程闸门。它**不是参照件的常数**——把它读成"Codex 的数"就是本表要拦的那类错误。
+ *   换成字节闸之后它退成兼容路径（`gateMode:'count'`，默认），供现网零变更与影子对照使用。
+ */
+export const DIFFERENCE_BYTE_GATE = Object.freeze({
+  floorBytes: 1000,
+  ratioNumerator: 7,
+  ratioDenominator: 10,
+  source: 'internal-ledger',
+})
+export const DIFFERENCE_COUNT_BUDGET = Object.freeze({ limit: 32, source: 'dsh-engineering' })
+/** 差量闸的三种模式：判决来源；'shadow' 只记账不改判。 */
+export const DIFFERENCE_GATE_MODES = Object.freeze(['count', 'byte', 'shadow'])
 export const MAX_TEXT_INPUT_CHARS = 20_000
 export const NAVIGATION_TIMEOUT_MS = 60_000
 

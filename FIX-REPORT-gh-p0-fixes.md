@@ -79,7 +79,7 @@ npm run check → Agent Browser 0.2.12 bundle check: OK (helper built/present)
 npm test      → tests 606 / fail 0 / skipped 1~2（取决于本机有无显示会话，见下）
 ```
 skip 条数在 1~2 之间浮动，**每一条都打印原因**：
-1. `multi-session.e2e`：`React 18 UMD bundles not found; checked: /Users/mac/.dsh/profiles/web; set DSH_CHECKOUT…`
+1. `multi-session.e2e`：`React 18 UMD bundles not found; checked: <user-home>/.dsh/profiles/web; set DSH_CHECKOUT…`
 2. `reveal.e2e`：`no usable window-server session for headless Chromium (CVReturn -6670 / loginwindow paramErr)…`
 
 > 注：我建基线时 `reveal.e2e` 会**随机红**（5 次全文件跑 5 次红，单跑绿；两种形态：
@@ -149,10 +149,10 @@ reveal.e2e → ✖ fail 1 / skipped 0 / 退出码 1
 | `packages/browser-bridge` | 0.2.12 |
 | `packages/browser-bridge/bundle` | 0.2.12 |
 
-> ⚠ **与合同字面不一致，需主人知晓**：合同 §二-6 写"对齐 **0.2.11**"，实际统一到 **0.2.12**。
+> ⚠ **与合同字面不一致，需维护者知晓**：合同 §二-6 写"对齐 **0.2.11**"，实际统一到 **0.2.12**。
 > 原因是前序线已把发布火车整体定为 0.2.12（含 bridge-bundle 0.1.0→0.2.12 的补漏），
 > 且 0.2.12 从未打 tag、从未发布（`git tag -l` 空、`git ls-remote --tags` 空、npm 上 0.2.12 为 404）。
-> 合同该条的**实质要求是"不要再漂移"**，0.2.12 已满足；若主人要回到 0.2.11，是一次纯文本回退，
+> 合同该条的**实质要求是"不要再漂移"**，0.2.12 已满足；若维护者要回到 0.2.11，是一次纯文本回退，
 > 我未擅自改回——**因为改回会让已记录的 tgz 哈希链（`AUDIT-EVIDENCE/RELEASE-SHA256SUMS.txt`）与版本号脱节**。
 
 ### P1-7 `.orig` 两份（合同编号第 9 项，P2 段但在我的要点里）
@@ -168,15 +168,15 @@ reveal.e2e → ✖ fail 1 / skipped 0 / 退出码 1
 1. **P1-7（合同编号第 7 项"首个 Release"）我没做**：合同把 Release 交给 closeout 线写域，
    且我的红线段写明"全部改动打成**一个本地 commit 序列**，git status 干净"——建 Release 需 push 才成立，**禁 push**。
    tgz+哈希已由前序线备好（`RELEASE-SHA256SUMS.txt`），停在就绪。
-2. **P2/P3 一律未动**（合同明令等主人拍板）：含 audit #8 Codex 内部引用迁出、#10 可移植性前置清单。
+2. **P2/P3 一律未动**（合同明令等维护者拍板）：含 audit #8 Codex 内部引用迁出、#10 可移植性前置清单。
 3. **真 CI 未跑**：全程禁 push，我只能做本地等价模拟（§3.3/§3.4）。
    真 runner 若出我未分类的新签名，仍需按 §3 的方法补类——不预设全对。
 4. **reveal 的 GUI 判定依赖 stderr 签名**（`CVReturn -6670` + `paramErr|Teardown watchdog`）。
    Chrome 改文案则 skip 退化为 RED——**保守方向正确**，可接受。
 5. **D 族"ps 不可用"分支**在沙箱机不可确定性测（已由 F2P 注入探针覆盖决策，真 ps 行为靠真 CI 兜）。
-6. **版本号 0.2.12 vs 合同 0.2.11**：见 §四-P1-6，待主人一句话。我给了两个方向与代价。
+6. **版本号 0.2.12 vs 合同 0.2.11**：见 §四-P1-6，待维护者一句话。我给了两个方向与代价。
 7. **临时物**：`/tmp/cfd-clean.*`、`/tmp/fakechrome`、`/tmp/*.log`、`/tmp/clonepath.txt` 均在仓外、零入库。
-   按禁删红线**原地留存**，主人验后统一处置（我不删）。
+   按禁删红线**原地留存**，维护者验后统一处置（我不删）。
 8. **证据日志的可移植性（如实）**：`AUDIT-EVIDENCE/` 里我**入库**的是
    `measured-test-counts.json`（对账脚本真正依赖的那份）与既有的 `RELEASE-SHA256SUMS.txt`；
    前序线的 `ci-sim-*.log` / `host-suite-node*.log` **被根 `.gitignore` 的 `*.log` 挡住、只在盘上**。

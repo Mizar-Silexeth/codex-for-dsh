@@ -5,13 +5,13 @@
 
 **对账项 38：HIT 38 / MISS 0。**
 
-测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `4d2d5c1`，2026-12-13T13:36:04.152Z 实测）：**tests 636 / pass 634 / fail 0 / skipped 2**。
+测试计数取自 `AUDIT-EVIDENCE/measured-test-counts.json`（commit `1dc2936`，2026-12-14T07:31:38.670Z 实测）：**tests 696 / pass 695 / fail 0 / skipped 1**。
 
 | # | 文档来源 | 文档声称 | 代码真值 | 判定 | 证据 |
 |---|---|---|---|---|---|
 | 1 | README.md | firewallMode (security-layer claim) = `required` | `required` | **HIT** | README.md:26 vs cordis.patch.yml:17 |
-| 2 | README.md | firewallMode (quick-start note) = `required` | `required` | **HIT** | README.md:74 vs cordis.patch.yml:17 |
-| 3 | README.md | firewallMode (config table Default cell) = `required` | `required` | **HIT** | README.md:85 vs cordis.patch.yml:17 |
+| 2 | README.md | firewallMode (quick-start note) = `required` | `required` | **HIT** | README.md:76 vs cordis.patch.yml:17 |
+| 3 | README.md | firewallMode (config table Default cell) = `required` | `required` | **HIT** | README.md:87 vs cordis.patch.yml:17 |
 | 4 | (code↔code) | Schema default vs shipped patch | `required` | **HIT** | index.js:30 ↔ cordis.patch.yml:17 |
 | 5 | README.md | best-effort escape hatch documented, not defaulted | `best-effort` mentioned | **HIT** | README explains the no-root mode while the shipped default stays `required` |
 | 6 | README.md | navigationPolicy = `policy` | `policy` | **HIT** | README config table row navigationPolicy |
@@ -32,21 +32,21 @@
 | 21 | README.md | path `packages/computer-use/README.md` | exists | **HIT** | fs.existsSync(packages/computer-use/README.md) |
 | 22 | README.md | path `packages/computer-use/THIRD_PARTY_NOTICES.md` | exists | **HIT** | fs.existsSync(packages/computer-use/THIRD_PARTY_NOTICES.md) |
 | 23 | README.md | path `packages/computer-use/tests/codex-cua-integration.test.mjs` | exists | **HIT** | fs.existsSync(packages/computer-use/tests/codex-cua-integration.test.mjs) |
-| 24 | (code↔code) | version root package.json | `0.2.13` | **HIT** | all five manifests must share one release-train version |
-| 25 | (code↔code) | version agent-browser | `0.2.13` | **HIT** | all five manifests must share one release-train version |
-| 26 | (code↔code) | version computer-use | `0.2.13` | **HIT** | all five manifests must share one release-train version |
-| 27 | (code↔code) | version browser-bridge | `0.2.13` | **HIT** | all five manifests must share one release-train version |
-| 28 | (code↔code) | version bridge-bundle | `0.2.13` | **HIT** | all five manifests must share one release-train version |
+| 24 | (code↔code) | version root package.json | `0.2.16` | **HIT** | all five manifests must share one release-train version |
+| 25 | (code↔code) | version agent-browser | `0.2.16` | **HIT** | all five manifests must share one release-train version |
+| 26 | (code↔code) | version computer-use | `0.2.16` | **HIT** | all five manifests must share one release-train version |
+| 27 | (code↔code) | version browser-bridge | `0.2.16` | **HIT** | all five manifests must share one release-train version |
+| 28 | (code↔code) | version bridge-bundle | `0.2.16` | **HIT** | all five manifests must share one release-train version |
 | 29 | README.md | no stale `0.2.8 runtime` claim | absent | **HIT** | grep "0.2.8 runtime" in both READMEs |
-| 30 | README.md | `npm test` total = 636 | `636` | **HIT** | AUDIT-EVIDENCE/AUDIT-EVIDENCE/measured-test-counts.json totals.tests |
-| 31 | README.md | agent-browser bundle = 491 | `491` | **HIT** | tools+client+host suite totals |
+| 30 | README.md | `npm test` total = 696 | `696` | **HIT** | AUDIT-EVIDENCE/AUDIT-EVIDENCE/measured-test-counts.json totals.tests |
+| 31 | README.md | agent-browser bundle = 551 | `551` | **HIT** | tools+client+host suite totals |
 | 32 | README.md | computer-use bundle = 29 | `29` | **HIT** | computer-use node --test total |
 | 33 | README.md | browser-bridge bundles = 116 | `116` | **HIT** | bundle+contracts+provider+installer totals |
-| 34 | README.md | Host bundle = 328 | `328` | **HIT** | host node --test total |
+| 34 | README.md | Host bundle = 383 | `383` | **HIT** | host node --test total |
 | 35 | README.md | client bundle = 109 | `109` | **HIT** | client node --test total |
-| 36 | README.md | tools bundle = 54 | `54` | **HIT** | tools node --test total |
+| 36 | README.md | tools bundle = 59 | `59` | **HIT** | tools node --test total |
 | 37 | README.md | both count lines parse to numbers | parsed | **HIT** | README agent-browser test-count line and quick-start `npm test` line must keep this exact shape |
-| 38 | (measured) | recorded run has zero failures | 0 failed / 2 skipped | **HIT** | measured at commit 4d2d5c1 on 2026-12-13T13:36:04.152Z |
+| 38 | (measured) | recorded run has zero failures | 0 failed / 1 skipped | **HIT** | measured at commit 1dc2936 on 2026-12-14T07:31:38.670Z |
 
 ## MISS 明细
 

@@ -1,72 +1,72 @@
 {
   "provenance": {
-    "measuredAt": "2026-12-13T13:36:04.152Z",
-    "commit": "4d2d5c13b281c2e12ddb5e4ef2c6846910236060",
+    "measuredAt": "2026-12-14T07:31:38.670Z",
+    "commit": "1dc29362ab8ed6db63a9b22687b64e725f84c9b1",
     "command": "npm test",
-    "note": "per-suite node --test totals, in execution order: computer-use, tools, client, host, bridge-bundle, contracts, provider, installer; source log .backups/lead-0213-20261213/release-final-test.log, exit 0"
+    "note": "per-suite node --test totals, in execution order: computer-use, tools, client, host, bridge-bundle, contracts, provider, installer"
   },
   "suites": [
     {
       "suite": 1,
       "tests": 29,
+      "pass": 29,
       "fail": 0,
-      "skipped": 0,
-      "pass": 29
+      "skipped": 0
     },
     {
       "suite": 2,
-      "tests": 54,
+      "tests": 59,
+      "pass": 59,
       "fail": 0,
-      "skipped": 0,
-      "pass": 54
+      "skipped": 0
     },
     {
       "suite": 3,
       "tests": 109,
+      "pass": 108,
       "fail": 0,
-      "skipped": 2,
-      "pass": 107
+      "skipped": 1
     },
     {
       "suite": 4,
-      "tests": 328,
+      "tests": 383,
+      "pass": 383,
       "fail": 0,
-      "skipped": 0,
-      "pass": 328
+      "skipped": 0
     },
     {
       "suite": 5,
       "tests": 4,
+      "pass": 4,
       "fail": 0,
-      "skipped": 0,
-      "pass": 4
+      "skipped": 0
     },
     {
       "suite": 6,
       "tests": 74,
+      "pass": 74,
       "fail": 0,
-      "skipped": 0,
-      "pass": 74
+      "skipped": 0
     },
     {
       "suite": 7,
       "tests": 14,
+      "pass": 14,
       "fail": 0,
-      "skipped": 0,
-      "pass": 14
+      "skipped": 0
     },
     {
       "suite": 8,
       "tests": 24,
+      "pass": 24,
       "fail": 0,
-      "skipped": 0,
-      "pass": 24
+      "skipped": 0
     }
   ],
   "totals": {
-    "tests": 636,
-    "pass": 634,
+    "tests": 696,
+    "pass": 695,
     "fail": 0,
-    "skipped": 2
+    "skipped": 1
   }
 }

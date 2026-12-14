@@ -1,6 +1,6 @@
 import { Service } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { WS_PATH, errorMessage } from './src/protocol.js'
+import { DIFFERENCE_BYTE_GATE, DIFFERENCE_GATE_MODES, WS_PATH, errorMessage } from './src/protocol.js'
 import { AgentBrowserHost } from './src/service.js'
 import { WebSocketConnection, websocketAccept } from './src/websocket.js'
 import { createHostContract } from './src/proxy.js'
@@ -23,6 +23,20 @@ export const Config = Schema.object({
   // 0.2.13 · live 预览的新鲜度界与等待预算（见 src/service.js 同名项注释）。
   liveFrameMaxAgeMs: Schema.number().min(100).max(60_000).default(1_000),
   liveFrameWaitMs: Schema.number().min(0).max(5_000).default(250),
+  // 0.2.14 · Swift 清扫九道适配（src/sweep.js）。降载会**少发节点**，故留一键回退；
+  // 差分行预算是 DSH 侧工程值（Codex 的阈值在本盘证据里是未关账项，不是抄来的数）。
+  snapshotReduction: Schema.boolean().default(true),
+  differenceLineBudget: Schema.number().step(1).min(1).max(200).default(32),
+  differenceLines: Schema.boolean().default(true),
+  // 0.2.15 · 差量闸 差量闸的配置面（F-02 修复：round-2 五键此前**只在 service 层**，写进
+  // cordis.patch.yml 会被宿主 schema 丢弃 ⇒ 半接线，shadow 采账在现网根本拨不动）。
+  // 界照 protocol.js：模式表 = DIFFERENCE_GATE_MODES；地板/比率默认 = DIFFERENCE_BYTE_GATE。
+  // 默认必须停在 count/false —— 换判据属行为变更，先由 shadow 采够账、维护者择期再切。
+  differenceGate: Schema.union([...DIFFERENCE_GATE_MODES]).default('count'),
+  deltaDelivery: Schema.boolean().default(false),
+  differenceFloorBytes: Schema.number().step(1).min(1).default(DIFFERENCE_BYTE_GATE.floorBytes),
+  differenceRatioNumerator: Schema.number().step(1).min(0).default(DIFFERENCE_BYTE_GATE.ratioNumerator),
+  differenceRatioDenominator: Schema.number().step(1).min(1).default(DIFFERENCE_BYTE_GATE.ratioDenominator),
   helperAppPath: Schema.string(),
   runtimeRoot: Schema.string(),
   launchTimeoutMs: Schema.number().min(1_000).max(60_000).default(10_000),

@@ -22,8 +22,8 @@ docs/assets/preview-sidebar.png
 *.rej
 
 # ── 发布闸门（2026-12-13 任务书 F 件 2）：逆向战役取证件形态永不入库 ──
-# 依据：发布准备/inventory/codex-inventory-report.md §2 红线目录 + §6 P0-2/P0-3 + D-4/D-6/D-7
-# 这 32 行的判据（可复跑：发布准备/gate-check/measure.py）：
+# 依据：<release-prep>/inventory/codex-inventory-report.md §2 红线目录 + §6 P0-2/P0-3 + D-4/D-6/D-7
+# 这 32 行的判据（可复跑：<release-prep>/gate-check/measure.py）：
 #   红名单 74,267 件按「整树拷入发布仓」形态过 git check-ignore —— 74,261 件拦下（99.9919%）；
 #   剩 6 件＝本包自研测试夹具（发布仓 3 + 战役树母本 3），逐件归属判词见 gate-check/residual-exceptions.tsv；
 #   且已用真实 `git add` 对拍 5 例，证明 check-ignore 判定与 add 行为一致（measure.py 末段）。

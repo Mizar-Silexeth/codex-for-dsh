@@ -2,11 +2,11 @@
 /**
  * verify-security-patches.mjs —— 0.2.12 安全补丁与等待/附着守卫的**哨兵**
  *
- * 判据纪律：**先问盘上事实，再判红绿**，并且**不许把"必须绿"写死在 shell 里**。
- * 两条防的是本战役记过的同源事故：
- *   · 生成器源码里多打转义 ⇒ 每次重新生成都把坏词界装回 patch（行为级探针跑过一次绿，
- *     不等于文件以后不会退回坏版）；
- *   · 旧版把"必须红"硬编码 ⇒ 绕过明明已被拦住、杆却因为错误码而继续红（为错误的原因红）。
+ * 形状学 参照件 线的 `tools/check-production-sentinel.py`，但更严一条：
+ * **先问盘上事实，再判红绿**，并且**不许把"必须绿"写死在 shell 里**。
+ * 本战役记过两笔同源事故：
+ *   · `gen-real-patches.py` 源码里四道斜杠 ⇒ 每次重新生成都把 tel 词界的坏版装回 patch（行为级探针跑过一次绿，不等于文件以后不会退回坏版）；
+ *   · `rod-state.mjs` 的教训——旧版把"必须红"硬编码，于是绕过明明已被拦住、杆却因为错误码而继续红（为错误的原因红）。
  * ⇒ 所以本件的判据是**行为级**：真调函数、真喂事件、看真结果，不 grep 字符串当结论。
  *
  * 跑法（默认查**工作树 src**；带 --production 查已安装的 profile 件）：
@@ -14,16 +14,17 @@
  *   node scripts/verify-security-patches.mjs --production
  * 退出码：0 = 全绿；1 = 有红（逐条列出）。
  */
+import { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EventEmitter } from 'node:events'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-// --production 查已安装的 profile 件；路径 env 化（DSH_PROFILE_HOST），缺席即报错不猜
+// --production 查已安装的 profile 件；路径 env 化（DSH_PROFILE_HOST），默认仍是本机 @local 安装位
 const PROFILE_HOST = process.env.DSH_PROFILE_HOST
-  ?? path.join(process.env.HOME ?? '', '.dsh/profiles/web/node_modules/codex-for-dsh-agent-browser/packages/host')
+  ?? '$HOME/…'
 const useProduction = process.argv.includes('--production')
 const hostDir = useProduction ? PROFILE_HOST : path.join(root, 'packages', 'host')
 
@@ -50,7 +51,7 @@ const runChecks = async () => {
 
 console.log(`哨兵口径：${useProduction ? '生产 profile 安装件' : '工作树 src'} ｜ ${hostDir}`)
 
-// ── 事实层：装载链（运行时真身是 src/*.js，index-final.js 是打包投影）──
+// ── 事实层：装载链（本战役定案：运行时真身是 src/*.js，index-final.js 是打包投影）──
 const pkgJson = JSON.parse(readFileSync(path.join(hostDir, 'package.json'), 'utf8'))
 const entryIsIndex = pkgJson.exports?.['.'] === './index.js'
 check('装载链入口 = index.js（→ src/*.js）', () => {
@@ -185,7 +186,7 @@ check('R1 live 帧：NO_LIVE_SCREENCAST_FRAME 错误码存在且有公开文案'
 })
 
 // ── 计数对账（D-036：每个数都要有命令）──
-check('对账：f2p 树红杆数必须恰为 27（设计冻结件，不得被单方修绿或放宽）', () => {
+check('对账：f2p 树红杆数必须恰为 27，且**红杆全部落在 a/b/c 冻结三系**（0.2.13 口径）', () => {
   const dir = path.join(hostDir, 'test', 'f2p')
   const files = readdirSync(dir).filter(f => f.endsWith('.f2p.mjs')).sort().map(f => path.join('test', 'f2p', f))
   // 注意：f2p 树**有红就该非零退出**，所以这里不能用 execFileSync（会在非零时 throw，
@@ -196,7 +197,20 @@ check('对账：f2p 树红杆数必须恰为 27（设计冻结件，不得被单
   const fail = /ℹ fail (\d+)/u.exec(out)?.[1] ?? /# fail (\d+)/u.exec(out)?.[1]
   if (fail === undefined) throw new Error('读不到 fail 计数')
   if (Number(fail) !== 27) throw new Error(`f2p 红杆数 ${fail} ≠ 27（设计冻结件）⇒ 要么有人单方修绿/放宽了冻结杆，要么本轮 7 根回归了`)
-  return `fail=${fail}（与设计冻结分母一致）`
+  // 0.2.13 新增：光看"总数 == 27"不够 —— 7 根 d 杆全绿 + 1 根 a 杆转红，总数照样 27。
+  // 那种"数字对、成员错"的假绿是这套对账最该防的形状（本战役 §1.1 记过同族）。
+  // 故逐文件数红，并要求红杆集合 **⊆ a/b/c 三系**。
+  const redFiles = files.filter(file => {
+    const one = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { cwd: hostDir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    const out = one.stdout ?? ''
+    const n = /ℹ fail (\d+)/u.exec(out)?.[1] ?? /# fail (\d+)/u.exec(out)?.[1]
+    return Number(n ?? 0) > 0
+  }).map(file => path.basename(file))
+  const leaked = redFiles.filter(name => /^d\d/u.test(name))
+  if (leaked.length > 0) throw new Error(`以下 d 系杆本应全绿却仍红：${leaked.join(', ')} ⇒ 0.2.13 的修复回归了`)
+  const unfrozen = redFiles.filter(name => !/^[abc]\d/u.test(name))
+  if (unfrozen.length > 0) throw new Error(`红杆落在冻结三系之外：${unfrozen.join(', ')} ⇒ 出现了来源不明的红`)
+  return `fail=${fail}，红杆 ${redFiles.length} 个文件全部落在 a/b/c 冻结三系，d 系 0 红`
 })
 
 await runChecks()

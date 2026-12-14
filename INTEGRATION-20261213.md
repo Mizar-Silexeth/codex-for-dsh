@@ -24,12 +24,12 @@ SRC↔PUB 残差全貌（除 src 五件外）：src 五件残差全部为①定�
 
 | 文件 | 决策 | 理由 |
 |---|---|---|
-| `test/wait-and-frame-guards.test.mjs`（SRC 独有 14 根） | **移植入 PUB 生产树**（`node --test test/*.test.mjs` 天天跑） | 本轮 d01/d02/d03~d05 落地实现的行为面不该留在"待解冻"语义目录；头注释按发布规范中性化（去 B2/1204 战役措辞与"主人"） |
+| `test/wait-and-frame-guards.test.mjs`（SRC 独有 14 根） | **移植入 PUB 生产树**（`node --test test/*.test.mjs` 天天跑） | 本轮 d01/d02/d03~d05 落地实现的行为面不该留在"待解冻"语义目录；头注释按发布规范中性化（去 B2/1204 战役措辞与私有称谓） |
 | `test/f2p/d01`~`d25`（SRC 独有 25 根） | **移植 + 脱敏改造**（规则见 §2） | PUB 既有 a/b/c 21 根已是"无第三方内部锚"形态（94bef95），新杆同标准入库 |
 | `test/f2p/README.md` | **融合**：PUB 清理版为底（a/b/c 台账、契约口径），追加 SRC 的 §8 d 系索引/§9 计数/§10 透明登记（改写为本树实测 59/27/3，并加 §3 旧分母"已被 §9 取代"标注） | 两边各有对方没有的：PUB 有契约口径，SRC 有 d 系台账 |
 | `test/f2p/a/b/c` 21 根 | **保持 PUB 版不动** | 逐文件比对：代码体只差断言文案里的第三方措辞（如"与 Codex svc 一致"→"对齐目标语义"），PUB 已是发布形态；行为等价 |
 | `test/exported-artifact.test.mjs`（host）/ `packages/tools/tests/exported-artifact.test.ts` | **版本下限取 SRC 新口径**（纯数字 semver + ≥0.2.12 高位优先逐位比较），注释按 PUB 风格改写 | 两版都去掉了字面量钉版本（同根因）；SRC 是更新意图（挡住打进旧树），且逐位比较避开 0.1.99 假绿——PUB 旧的 `>=0.2.8` 拼数写法对 0.1.99 判 ≥ 为真 |
-| 其余生产测试（contract-020 / network-proxy / runtime-regression / security-boundary / sandbox-launch / smoke / webtransport-quic / helpers/environment.mjs / e2e/host-smoke） | **保持 PUB 版**（SRC 侧这些文件全部更旧：SRC 里还是 `/Users/mac/...` 硬路径与无预算门版本） | G 线的 preflight/budget/skip-on-absent 与脱敏是 SRC 没有的；逐 hunk 方向 = 取 PUB |
+| 其余生产测试（contract-020 / network-proxy / runtime-regression / security-boundary / sandbox-launch / smoke / webtransport-quic / helpers/environment.mjs / e2e/host-smoke） | **保持 PUB 版**（SRC 侧这些文件全部更旧：SRC 里还是 `<user-home>/...` 硬路径与无预算门版本） | G 线的 preflight/budget/skip-on-absent 与脱敏是 SRC 没有的；逐 hunk 方向 = 取 PUB |
 | `packages/host/helper/sandbox-launch.mjs` + 其测试 | **保持 PUB 版**（D 族 ps-probe 修复、identity-aware 清理门只在 PUB） | SRC 该件 mtime 12-09，早于 G 线 |
 
 ### 1.3 装载链与投影件
@@ -55,11 +55,11 @@ SRC↔PUB 残差全貌（除 src 五件外）：src 五件残差全部为①定�
 
 | 件组 | 决策 | SRC-only 内容的定性 |
 |---|---|---|
-| `docs/CODEX_IAB_PARITY.md`/`PORT_DESIGN.md`/`T005-*.md`/`firewall-install.md`/`research/*` | **取 PUB** | 战役内部版：第三方样本构建号（`26.1120.50957`/build `30866`）、`/Applications/ChatGPT.app`、`/Users/mac/...`、`主人/小七` 措辞、未入库的 `isolated/` 证据路径——94bef95 已把这些改写为发布形态；行为契约本身两版等价 |
+| `docs/CODEX_IAB_PARITY.md`/`PORT_DESIGN.md`/`T005-*.md`/`firewall-install.md`/`research/*` | **取 PUB** | 战役内部版：第三方样本构建号（`26.1120.50957`/build `30866`）、`/Applications/ChatGPT.app`、`<user-home>/...`、私有称谓措辞、未入库的 `isolated/` 证据路径——94bef95 已把这些改写为发布形态；行为契约本身两版等价 |
 | `packages/host/VERIFICATION.md`、`helper/README.md`、`client/CONTRACT.md` | **取 PUB** | SRC 仅剩机器路径示例与 `@local` 命名 |
 | `scripts/{install-firewall,bomb-defuse}.sh`、`test-firewall-{installer,runner}.mjs`、`run-firewall-root-canary.sh`、`tests/e2e/host-smoke.mjs` | **取 PUB** | PUB 的 env 化/发布身份口径是 SRC 没有的；SRC 里是 `USER_NAME=mac`、写死 profile 路径（即任务书禁止的形态） |
 | 根/三包/子包 `package.json`、`package-lock.json`、`cordis.patch.yml`、`client.js`、`packages/client/client.js` | **取 PUB** | `@local/dsh-agent-browser`/`private:true` 是战役树形态；发布命名、license/repository、`exports` 白名单、`pretest` 链必须留在 PUB；投影件由 build 再生（§4.2 验） |
-| `packages/host/test/{contract-020,network-proxy,runtime-regression,security-boundary,sandbox-launch,smoke,webtransport-quic}.test.mjs` | **取 PUB** | SRC 全部更旧（Dec 9 及以前）：无 chromiumGate/budget、无 helpers 体系、含 `/Users/mac/...` ISOLATED_ROOT；G 线件是 SRC 侧缺失的 CI 真修复 |
+| `packages/host/test/{contract-020,network-proxy,runtime-regression,security-boundary,sandbox-launch,smoke,webtransport-quic}.test.mjs` | **取 PUB** | SRC 全部更旧（Dec 9 及以前）：无 chromiumGate/budget、无 helpers 体系、含 `<user-home>/...` ISOLATED_ROOT；G 线件是 SRC 侧缺失的 CI 真修复 |
 | `README.md`（根） | **取 PUB + 更新徽章** | SRC 里是 `0.2.8 runtime` 旧声称；PUB 已修，本轮再把计数徽章改到实测（475/319、620/606 两处） |
 
 ### 1.6 新增落仓件
@@ -74,8 +74,8 @@ SRC↔PUB 残差全貌（除 src 五件外）：src 五件残差全部为①定�
 
 | 文件 | 原形态 | 处置 |
 |---|---|---|
-| `d01`、`d02` | 模块顶层 `readFileSync('/Applications/ChatGPT.app/…/browser-service.mjs')` + `DSH='/Users/mac/…/src'` | `DSH` → `new URL('../../src/', import.meta.url)`；样本 → `process.env.DSH_SAMPLE_DIR`（拼 `/browser-service.mjs`）；顶层读盘移入 `readSample(t)`：**缺席 → `t.skip('DSH_SAMPLE_DIR 未设置 ⇒ …不假绿')` 并打印原因**；DSH 侧守卫断言不受样本缺席影响照常跑。前提自证断言收窄为"标识 + 短语"（`/livePreview/` + `'No live screencast frame'`），不再嵌入逐字反编译整句 |
-| `d19`、`d20`、`d21` | `const HOST = '/Users/mac/…/packages/host/src'` | → `new URL('../../src/', import.meta.url)`（`read`/`readdirSync` 同步改 `new URL(f, HOST)`） |
+| `d01`、`d02` | 模块顶层 `readFileSync('/Applications/ChatGPT.app/…/browser-service.mjs')` + `DSH='<user-home>/…/src'` | `DSH` → `new URL('../../src/', import.meta.url)`；样本 → `process.env.DSH_SAMPLE_DIR`（拼 `/browser-service.mjs`）；顶层读盘移入 `readSample(t)`：**缺席 → `t.skip('DSH_SAMPLE_DIR 未设置 ⇒ …不假绿')` 并打印原因**；DSH 侧守卫断言不受样本缺席影响照常跑。前提自证断言收窄为"标识 + 短语"（`/livePreview/` + `'No live screencast frame'`），不再嵌入逐字反编译整句 |
+| `d19`、`d20`、`d21` | `const HOST = '<user-home>/…/packages/host/src'` | → `new URL('../../src/', import.meta.url)`（`read`/`readdirSync` 同步改 `new URL(f, HOST)`） |
 | `d03`~`d18`、`d22`~`d25` | 仅注释引用战役路径 | 注释中性化（见 §3-S2）；路径本已是 `../../src` 相对形态，无需改 |
 
 **反向自证**（§7-S3）：`env -u DSH_SAMPLE_DIR node --test test/f2p/d01*.f2p.mjs test/f2p/d02*.f2p.mjs` → `tests 2 / pass 0 / fail 0 / skipped 2`，两根各打印「DSH_SAMPLE_DIR 未设置 ⇒ 样本前提不可核（诚实 skip，不假绿）」。**正向自证（真样本）**：把盘上现存的 1201 替身靶（`assertAttachmentCurrent` 出现 9 次、抛错短语 1 次，见 §4.1b）放入目录后 `DSH_SAMPLE_DIR=… node --test` → **2 pass**，全 f2p 树回到 **89/61/27/1** 的册上口径。
@@ -89,8 +89,8 @@ SRC↔PUB 残差全貌（除 src 五件外）：src 五件残差全部为①定�
 | 列级锚 | `S1204 L1515@68601`、`S1204 L4669@35667`、`svc 1120 L2781`、`1201 L1303` | 删除或改"列级直证锚，已登记战役侧" |
 | 战役文档路径 | `cd RE/desktop-codex-1204 && node tools/anchor-check.mjs artifacts/…` | 改"锚点复跑件在战役侧，不随本仓发货" |
 | 逐字第三方码 | `if(n?.livePreview)throw new Error(…)`（整句 minified） | 前提断言改语义判据（§2） |
-| 措辞 | `Codex 1204` → `对齐目标`；`主人` → `维护者` | 与 PUB 已有件一致 |
-| 残留复扫 | 全 `d*.f2p.mjs` + 护栏杆 + `wait-and-frame-guards`：`grep 'Codex|S1204|/Applications|/Users/mac|1204|RE/'` → **0 行** | §7-S4 |
+| 措辞 | `Codex 1204` → `对齐目标`；私有称谓 → `维护者` | 与 PUB 已有件一致 |
+| 残留复扫 | 全 `d*.f2p.mjs` + 护栏杆 + `wait-and-frame-guards`：`grep 'Codex|S1204|/Applications|<user-home>|1204|RE/'` → **0 行** | §7-S4 |
 
 ---
 
@@ -142,7 +142,7 @@ product-0212 的补充册（`SRC/docs/F2P-SUPPLEMENT-20261213-drift.md` S-1）�
 | host src 行为 | 七根修复逐件特征计数 + `exported-artifact` 形态 + 哨兵 13 项 + 生产树 319/319 | ✅ PUB⊇SRC，且 PUB 多保 G 线定时器修复 |
 | f2p 红绿分布 | 同环境两树对跑 + 真样本还原册上口径 | ✅ §4.1b |
 | client 行为 | seat 体两树逐字一致（python 严格 diff） | ✅ 只差发布命名与 CSS 注释中性化 |
-| 发布卫生 | 机器路径 `/Users/mac`=0、`/Applications/ChatGPT`=0、第三方内部锚=0、`/Applications/Microsoft Edge`=PUB 既有夹具口径保留 | ✅ §7-S1/S4 |
+| 发布卫生 | 机器路径 `<user-home>`=0、`/Applications/ChatGPT`=0、第三方内部锚=0、`/Applications/Microsoft Edge`=PUB 既有夹具口径保留 | ✅ §7-S1/S4 |
 | 装载链 | 包内五 src 与工作树逐字节 SAME、特征入 index-final、`timer.unref` 未被投影带回 | ✅ §4.2 |
 
 ### 4.2 两树生产测试对账
@@ -180,12 +180,13 @@ product-0212 的补充册（`SRC/docs/F2P-SUPPLEMENT-20261213-drift.md` S-1）�
 ## §7 复跑命令（D-036）
 
 ```bash
-PUB="/Users/mac/难以分类的杂务事宜等/codex逆向成果整理-发布准备/staging/codex-for-dsh"
+# 以下三根为本机私有路径 ⇒ 发布形态改为占位（跑 §7 前就地赋值或用环境变量注入）
+PUB="${PUB:?发布仓 codex-for-dsh 的本地路径}"
 AB="$PUB/packages/agent-browser"
-SRC="/Users/mac/难以分类的杂务事宜等/项目源码/codex-computer-use-dsh/dsh-agent-browser"
-RE="/Users/mac/难以分类的杂务事宜等/项目源码/codex-computer-use-dsh/reverse-engineering"
-# S1 全 f2p+tests 盘上绝对路径扫描（期望：无 /Users/mac、无 /Applications/ChatGPT；/Applications/Microsoft Edge 为 PUB 既有夹具口径保留）
-grep -rn "/Users/mac" "$AB"/packages/host/test "$AB"/packages/client/tests "$AB"/scripts || echo CLEAN
+SRC="${SRC:?原始工程树 dsh-agent-browser 的本地路径}"
+RE="${RE:?逆向战役树 reverse-engineering 的本地路径}"
+# S1 全 f2p+tests 盘上绝对路径扫描（期望：无 $HOME 下的绝对路径、无 /Applications/ChatGPT；/Applications/Microsoft Edge 为 PUB 既有夹具口径保留）
+grep -rn "$HOME" "$AB"/packages/host/test "$AB"/packages/client/tests "$AB"/scripts || echo CLEAN
 grep -rn "/Applications/ChatGPT" "$AB" || echo CLEAN
 # S2 逐根对跑计数（两树各跑一遍，期望：44 根同读数，仅 d01/d02 因 SRC 不认 env 而差）
 : > /tmp/i-rods-src.txt; : > /tmp/i-rods-pub.txt
@@ -250,7 +251,7 @@ shasum -a 256 -c "$PUB/dist-release/SHA256SUMS.txt"
 | 9 | `2735f64` | docs(release): 补充册三条漂移的结案账（表止于此） |
 | 10+ | 现读 | `52a5aa4`（修笔数）、`989899a`（表自终止化）、`ce91b70`（逐根对跑证据 + §7 可粘贴化）、以及本笔（改用哈希定界）——全部只动本台账 |
 
-> 每笔只 stage 显式路径（`.backups/` 与 `dist-release/*.tgz` 由 `.gitignore` 天然不入库；`SHA256SUMS.txt` 在不随包发货的 `dist-release/` 内，入库以便主人/lead 现读对账，避免"哈希写进随包文档→文档一变哈希自指失配"的老坑，B2 册 §11-B3 同条教训）。
+> 每笔只 stage 显式路径（`.backups/` 与 `dist-release/*.tgz` 由 `.gitignore` 天然不入库；`SHA256SUMS.txt` 在不随包发货的 `dist-release/` 内，入库以便维护者/lead 现读对账，避免"哈希写进随包文档→文档一变哈希自指失配"的老坑，B2 册 §11-B3 同条教训）。
 > 撞面自证：并发线 2749959 改 README 第 9 行区，我改 23/100 行区；8938f32 改 f2p README 第 32 行区（`含打包产物路径` 措辞在 HEAD 存活，已 grep 验），双方行段无交集。
 
 ## §11 已提交态终验复跑（交令前自证一轮，供 lead 亲验对照）

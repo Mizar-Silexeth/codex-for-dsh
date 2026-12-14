@@ -16,11 +16,11 @@ test('production Tools export contains AB-020 fixes', async () => {
   const rootPackage = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8')) as { version?: string; scripts?: Record<string, string> }
   // 版本口径与 host 侧 exported-artifact.test.mjs 同步改造（2026-12-13 B2）：
   // 字面量 '0.2.8' 每次 bump 必红（接手态 0.2.11 下这根就已经红），改判"形态 + 下限"。
-  const MIN_VERSION = [0, 2, 13]
+  const MIN_VERSION = [0, 2, 16] // 0.2.16 = 清扫降载 + 差量闸/差量交付的配置面 + 审查修复（与 host 侧同步）
   assert.match(rootPackage.version ?? '', /^\d+\.\d+\.\d+$/u, `root package.json version 必须是纯数字 semver，实得 ${rootPackage.version}`)
   const versionParts = (rootPackage.version as string).split('.').map(Number)
   const versionCmp = versionParts.reduce((acc, part, index) => acc !== 0 ? acc : part - MIN_VERSION[index], 0)
-  assert.ok(versionCmp >= 0, `root version ${rootPackage.version} 低于本轮合入下限 0.2.13`)
+  assert.ok(versionCmp >= 0, `root version ${rootPackage.version} 低于本轮合入下限 0.2.14`)
   assert.equal(rootPackage.scripts?.prepack, 'npm run build && npm run check')
   const hostSource = await fs.readFile(new URL('../../host/index-final.js', import.meta.url), 'utf8')
   assert.match(hostSource, /FIREWALL_UNAVAILABLE/u)

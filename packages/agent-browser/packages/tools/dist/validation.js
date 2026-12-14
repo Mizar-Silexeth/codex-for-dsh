@@ -137,7 +137,7 @@ export function validateTakeoverResult(value) {
     };
 }
 export function validateSnapshot(value) {
-    const snapshot = exactKeys(value, ['snapshotId', 'sessionId', 'targetId', 'generation', 'revision', 'fence', 'url', 'title', 'nodes', 'truncated'], ['origin', 'createdAt', 'expiresAt']);
+    const snapshot = exactKeys(value, ['snapshotId', 'sessionId', 'targetId', 'generation', 'revision', 'fence', 'url', 'title', 'nodes', 'truncated'], ['origin', 'createdAt', 'expiresAt', 'truncation', 'reduction', 'difference']);
     if (!Array.isArray(snapshot.nodes) || snapshot.nodes.length > MAX_SNAPSHOT_NODES) {
         throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, `snapshot.nodes must contain at most ${MAX_SNAPSHOT_NODES} nodes`);
     }
@@ -166,7 +166,167 @@ export function validateSnapshot(value) {
         truncated: booleanValue(snapshot.truncated, 'truncated'),
         ...(createdAt === undefined ? {} : { createdAt }),
         ...(expiresAt === undefined ? {} : { expiresAt }),
+        ...(snapshot.truncation === undefined ? {} : { truncation: validateTruncation(snapshot.truncation) }),
+        ...(snapshot.reduction === undefined ? {} : { reduction: validateReduction(snapshot.reduction) }),
+        ...(snapshot.difference === undefined ? {} : { difference: validateDifference(snapshot.difference) }),
     };
+}
+/**
+ * 0.2.14 · 降载三件的校验。
+ * 共同纪律（同 capabilities.livePreview 那条）：**Host 说错话就报错，不把字符串当真假值用**；
+ * 并且这三件是"可观测性"，不得反过来长成第二个快照 ⇒ 数组一律带尺寸闸，截过就要可判读。
+ */
+const OBSERVABILITY_LIST_LIMIT = 128;
+function optionalBoolean(value, field) {
+    return value === undefined ? undefined : booleanValue(value, field);
+}
+function optionalInteger(value, field) {
+    return value === undefined ? undefined : integerValue(value, field);
+}
+function stringList(value, field) {
+    // 缺省当"这一路没内容"，不当"形状非法"：Host 只在有变化时填 added/removed，
+    // 但**给了就必须是字符串数组**（下面照核）——两种情况要分开，否则契约脆到不能用。
+    if (value === undefined)
+        return { items: [], truncated: false };
+    if (!Array.isArray(value)) {
+        throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, `${field} must be an array of strings`);
+    }
+    const capped = value.slice(0, OBSERVABILITY_LIST_LIMIT);
+    return {
+        items: capped.map((item, index) => stringValue(item, `${field}[${index}]`, 512)),
+        truncated: value.length > capped.length,
+    };
+}
+function validateTruncation(value) {
+    const truncation = requireRecord(value, 'truncation');
+    const reason = truncation.reason;
+    if (reason !== null && typeof reason !== 'string') {
+        throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, 'truncation.reason must be a string or null');
+    }
+    const limits = requireRecord(truncation.limits, 'truncation.limits');
+    const dropped = truncation.dropped === undefined ? undefined : requireRecord(truncation.dropped, 'truncation.dropped');
+    return {
+        ...(typeof reason === 'string' ? { reason } : { reason: null }),
+        limits: {
+            candidates: integerValue(limits.candidates, 'truncation.limits.candidates'),
+            nodes: integerValue(limits.nodes, 'truncation.limits.nodes'),
+            characters: integerValue(limits.characters, 'truncation.limits.characters'),
+        },
+        ...(optionalInteger(truncation.candidatesTotal, 'truncation.candidatesTotal') === undefined
+            ? {} : { candidatesTotal: truncation.candidatesTotal }),
+        ...(optionalInteger(truncation.considered, 'truncation.considered') === undefined
+            ? {} : { considered: truncation.considered }),
+        ...(optionalInteger(truncation.preSweepTotal, 'truncation.preSweepTotal') === undefined
+            ? {} : { preSweepTotal: truncation.preSweepTotal }),
+        ...(dropped === undefined ? {} : {
+            dropped: {
+                hidden: optionalInteger(dropped.hidden, 'truncation.dropped.hidden') ?? 0,
+                geometry: optionalInteger(dropped.geometry, 'truncation.dropped.geometry') ?? 0,
+                candidateWindow: optionalInteger(dropped.candidateWindow, 'truncation.dropped.candidateWindow') ?? 0,
+                nodeCap: optionalInteger(dropped.nodeCap, 'truncation.dropped.nodeCap') ?? 0,
+                charCap: optionalInteger(dropped.charCap, 'truncation.dropped.charCap') ?? 0,
+                ...(optionalInteger(dropped.prunedBySweep, 'truncation.dropped.prunedBySweep') === undefined
+                    ? {} : { prunedBySweep: dropped.prunedBySweep }),
+            },
+        }),
+    };
+}
+function validateReduction(value) {
+    const reduction = requireRecord(value, 'reduction');
+    const runOrder = stringList(reduction.runOrder, 'reduction.runOrder');
+    const countFields = [
+        'eligibleBefore', 'eligibleAfter', 'markedEmptyDisabled', 'removedEmptyDisabled', 'rescuedEmptyDisabled',
+        'replacedSingleItemGroups', 'replacedRestarts', 'flattenedRedundantHierarchy',
+        'mergedTextSiblingRuns', 'mergedTextMembers', 'unmergedTextRuns',
+    ];
+    const result = {
+        applied: booleanValue(reduction.applied, 'reduction.applied'),
+        reason: stringValue(reduction.reason, 'reduction.reason', 64),
+        // ⚑ 执行序列必须原样可达：这条数组就是"顺序抄没抄对"的唯一盘上证据（Codex 的九元组顺序是 O 级结论），
+        //   静默截掉中间一项会给出一个仍然自洽但**次序错**的账。超限宁可直接拒。
+        runOrder: runOrder.items,
+    };
+    if (runOrder.truncated) {
+        throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, `reduction.runOrder must contain at most ${OBSERVABILITY_LIST_LIMIT} entries`);
+    }
+    for (const field of countFields) {
+        const value2 = reduction[field];
+        if (value2 !== undefined)
+            result[field] = integerValue(value2, `reduction.${field}`);
+    }
+    return result;
+}
+function validateDifference(value) {
+    const difference = requireRecord(value, 'difference');
+    const lines = stringList(difference.lines, 'difference.lines');
+    const added = stringList(difference.added, 'difference.added');
+    const removed = stringList(difference.removed, 'difference.removed');
+    const updated = difference.updated === undefined ? undefined : stringList(difference.updated, 'difference.updated');
+    const budget = difference.budget === undefined ? undefined : requireRecord(difference.budget, 'difference.budget');
+    return {
+        available: booleanValue(difference.available, 'difference.available'),
+        reason: stringValue(difference.reason, 'difference.reason', 64),
+        lines: lines.items,
+        added: added.items,
+        removed: removed.items,
+        ...(optionalInteger(difference.addedCount, 'difference.addedCount') === undefined
+            ? {} : { addedCount: difference.addedCount }),
+        ...(optionalInteger(difference.removedCount, 'difference.removedCount') === undefined
+            ? {} : { removedCount: difference.removedCount }),
+        ...(optionalInteger(difference.updatedCount, 'difference.updatedCount') === undefined
+            ? {} : { updatedCount: difference.updatedCount }),
+        ...(typeof difference.baseSnapshotId === 'string' ? { baseSnapshotId: difference.baseSnapshotId } : { baseSnapshotId: null }),
+        ...(budget === undefined ? {} : {
+            budget: {
+                limit: integerValue(budget.limit, 'difference.budget.limit'),
+                used: integerValue(budget.used, 'difference.budget.used'),
+            },
+        }),
+        // 差量闸/-2 · 字节账 / 闸来源 / 更新项身份 / 交付标记 / 影子判决（全部可选 ⇒ 默认路径零变化）
+        ...(updated === undefined ? {} : { updated: updated.items }),
+        ...(difference.bytes === undefined ? {} : (() => {
+            const b = requireRecord(difference.bytes, 'difference.bytes');
+            return {
+                bytes: {
+                    full: integerValue(b.full, 'difference.bytes.full'),
+                    diff: integerValue(b.diff, 'difference.bytes.diff'),
+                    saved: integerValue(b.saved, 'difference.bytes.saved'),
+                    ratioMilli: integerValue(b.ratioMilli, 'difference.bytes.ratioMilli'),
+                },
+            };
+        })()),
+        ...(difference.gate === undefined ? {} : (() => {
+            const g = requireRecord(difference.gate, 'difference.gate');
+            const mode = g.mode;
+            if (mode !== 'byte')
+                throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, 'difference.gate.mode is invalid');
+            return {
+                gate: {
+                    mode: 'byte',
+                    floorBytes: integerValue(g.floorBytes, 'difference.gate.floorBytes'),
+                    ratioNumerator: integerValue(g.ratioNumerator, 'difference.gate.ratioNumerator'),
+                    ratioDenominator: integerValue(g.ratioDenominator, 'difference.gate.ratioDenominator'),
+                },
+            };
+        })()),
+        ...(difference.shadow === undefined ? {} : (() => {
+            const sh = requireRecord(difference.shadow, 'difference.shadow');
+            if (sh.mode !== 'shadow')
+                throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, 'difference.shadow.mode is invalid');
+            const wouldReason = stringValue(sh.wouldReason, 'difference.shadow.wouldReason', 64);
+            return { shadow: { mode: 'shadow', wouldDeliver: booleanValue(sh.wouldDeliver, 'difference.shadow.wouldDeliver'), wouldReason } };
+        })()),
+        ...(difference.delivered === undefined ? {} : { delivered: booleanValue(difference.delivered, 'difference.delivered') }),
+        // F-07 修复轮（任务 §D-15）：`updated` 与 lines/added/removed 同走 128 尺寸闸，
+        // 被截时必须计入 truncated 判据——"截过必须可判读"是本件自己写的纪律，静默少给=假账。
+        ...(lines.truncated || added.truncated || removed.truncated || (updated?.truncated ?? false) ? { truncated: true } : {}),
+    };
+}
+function requireRecord(value, field) {
+    if (!isRecord(value)) {
+        throw new AgentBrowserError(AGENT_BROWSER_ERROR_CODES.INVALID, `${field} must be an object`);
+    }
+    return value;
 }
 export function validateActionResult(value) {
     const result = exactKeys(value, ['ok', 'revision', 'fence'], ['snapshot']);

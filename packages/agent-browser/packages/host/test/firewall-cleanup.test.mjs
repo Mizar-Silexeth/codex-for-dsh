@@ -75,13 +75,18 @@ test('dispose waits for an in-flight crash close and shares one disposal promise
   await tick()
   assert.equal(closeCalls, 1)
   let disposed = false
-  const disposing = host.dispose().then(() => { disposed = true })
-  assert.equal(host.dispose(), host.dispose())
+  const firstDisposal = host.dispose()
+  const disposing = firstDisposal.then(() => { disposed = true })
+  // F-11（修复轮）· 全文扫同类恒真：旧形 `assert.equal(host.dispose(), host.dispose())` 拿两个
+  // "各自独立调用"的返回值互比——因 dispose 已 memoize，二者永远是同一个 Promise，等于 x===x，
+  // 什么都没钉住。改真：第二次 dispose 必须**复用第一次那一个** Promise，且不得触发第二次 close。
+  const secondDisposal = host.dispose()
+  assert.equal(secondDisposal, firstDisposal, '重复 dispose 必须复用同一个 Promise（幂等）')
   await tick()
   assert.equal(disposed, false)
   closing.resolve()
-  await Promise.all([crashClosing, disposing])
-  assert.equal(closeCalls, 1)
+  await Promise.all([crashClosing, disposing, secondDisposal])
+  assert.equal(closeCalls, 1, 'dispose 幂等：第二次不得再关一遍浏览器')
   assert.equal(disposed, true)
 })
 

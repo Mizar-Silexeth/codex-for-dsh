@@ -76,7 +76,7 @@ CI run 48992440469 失败面：**macos-22 41 根**（25 `fail` + 16 `cancelledBy
 1. `npx playwright@1.57.0 install --with-deps chromium`（apt 名漂移 libasound2→t64 时 warn+回退无 deps 版——原始 CI 日志亲见该失败模式）；`PLAYWRIGHT_BROWSERS_PATH=${{ github.workspace }}/.pw-browsers` 让 discoverChromium 两 OS 同一根；删除 `DSH_AGENT_BROWSER_CHROMIUM: ""`。
 2. 清理族：见 §二D——**修闸不假绿**；环境缺失才 skip 且逐根打印原因（`test/helpers/environment.mjs` 单一真值源）。
 3. 占位包 `deepseek-harness@0.0.1` 移出 CI（npm 实测：真实 `@deepseek-ai/*` 由 lockfile 从 npmjs 解析，占位包与本仓 peer 解析无关）；README Development 如实声明 peer 真实性="需已装 DSH 的宿主"。
-4. 矩阵 [20,22]→[22,24]：host `engines >=24.9.0`（= 真实 DSH 0.2.2-rc.5 的 engines，亲验 /Users/mac/dsh-src/package.json），20 腿是低于自身声明的虚构配置（audit #10 半中项）。
+4. 矩阵 [20,22]→[22,24]：host `engines >=24.9.0`（= 真实 DSH 0.2.2-rc.5 的 engines，亲验 ${DSH_CHECKOUT}/package.json（本机 DSH checkout 根，发布形态以占位符表示）），20 腿是低于自身声明的虚构配置（audit #10 半中项）。
 5. 附带：每套件独立步骤化（原 `&&` 链一败全盲——ubuntu 的 agent-browser/bridge 从未跑过即此故）。
 
 ### P0-3 Quick Start ✅（commit `89f1d42`）

@@ -1,7 +1,7 @@
 {
   "name": "codex-for-dsh",
-  "version": "0.2.13",
-  "description": "Codex-grade in-app browser, computer use, and real-browser bridge for DeepSeek Harness — one monorepo, three opt-in bundles.",
+  "version": "0.2.16",
+  "description": "Codex-grade in-app browser, computer use, and real-browser bridge for DeepSeek Harness \u2014 one monorepo, three opt-in bundles.",
   "type": "module",
   "license": "Apache-2.0",
   "private": true,

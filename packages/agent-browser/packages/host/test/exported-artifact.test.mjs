@@ -13,6 +13,10 @@ await fs.copyFile(artifactSource, artifactPath)
 after(() => fs.rm(artifactTemp, { recursive: true, force: true }))
 const Artifact = await import(pathToFileURL(artifactPath))
 
+// 本轮合入的版本下限，提到模块作用域：既给下面的产物杆用，也给"host/tools 两树下限逐字相等"
+// 的跨版配对杆用（两处读同一个来源，防一根改了另一根没跟着改）。0.2.16 = 清扫降载 + 差量闸配置面 + 审查修复。
+const MIN_VERSION = [0, 2, 16]
+
 class ArtifactCdp {
   constructor() {
     this.calls = []
@@ -51,21 +55,31 @@ test('production Host export contains the AB-5/AB-3/AB-10/AB-11 fixes', async ()
   assert.match(source, /preflightFirewallSlot/u)
   assert.match(source, /verifyInstallation/u)
   const pkg = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
-  // Version floor, asserted by SHAPE + FLOOR (never a pinned literal — a literal turns this
-  // rod red on every bump and proves nothing about the artifact). What it must catch: a build
-  // that packaged an older tree. Two conditions:
-  //   (1) pure numeric x.y.z semver (rejects 0.2.8-sidebar-p2 style scratch builds masquerading
-  //       as a release);
-  //   (2) >= 0.2.12 — the release carrying the 0.2.12 product fixes; anything lower means this
-  //       build does not contain them.
-  const MIN_VERSION = [0, 2, 12]
-  assert.match(pkg.version, /^\d+\.\d+\.\d+$/u, `pkg.version must be a plain numeric semver, got ${pkg.version}`)
+  // 版本口径（2026-12-13 B2 轮改写法）：这里原先是一行字面量 `assert.equal(pkg.version, '0.2.8')`，
+  // 于是每次 bump 都会**必然**把这根杆变红（参照件 线 内部状态册 §4.3 也记过"包内版本串与包版脱钩"）。
+  // 字面量证明不了任何事——产物 index-final.js 里根本没有版本串可比对（现查 `0` 命中）。
+  // 真正要防的失效是「**打进包的是比预期更旧的树**」，所以改判成下限 + 形态两条：
+  //   ① 必须是 x.y.z 纯数字 semver（挡住 0.2.8-sidebar-p2 这类带后缀的临时件被当正式版）；
+  //   ② 必须 ≥ 0.2.16（0.2.16 = Swift 清扫九道适配 + 截断/降载/差分行可观测性；低于它 ⇒ 这次构建不含本轮能力，红）。
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/u, `pkg.version 必须是纯数字 semver，实得 ${pkg.version}`)
   const parts = pkg.version.split('.').map(Number)
-  // Digit-wise, most-significant first. NOT a concatenated number compare: that form passes
-  // 0.1.99 as ">= 0.2.12" — a false green this repo hit during authoring and fixed on the spot.
-  const cmp = parts.reduce((acc, part, index) => (acc !== 0 ? acc : part - MIN_VERSION[index]), 0)
-  assert.ok(cmp >= 0, `pkg.version ${pkg.version} is below the 0.2.12 floor => the artifact is missing this release's fixes`)
+  // 逐位比较（高位优先）：写成数值三元比较而不是拼数，避免 0.1.99 这类被拼成"不小于 0.2.13"的假绿。
+  const cmp = parts.reduce((acc, part, index) => acc !== 0 ? acc : part - MIN_VERSION[index], 0)
+  assert.ok(cmp >= 0, `pkg.version ${pkg.version} 低于本轮合入下限 0.2.16 ⇒ 产物不含 0.2.16 的能力`)
   assert.equal(pkg.scripts.prepack, 'npm run build && npm run check')
+})
+
+test('F-01/F-18 跨版配对：host 与 tools 两棵树的合入版本下限必须逐字相等', async () => {
+  // 契约杆（e01）钉"两侧键集合当场对得上"；这条钉"两棵树的**发布线**同进退"。
+  // tools 侧 exported-artifact 自己有一份 MIN_VERSION 字面量。两边各写各的，
+  // 一次只 bump 一侧 = 悄悄制造"16 键产物 vs 13 键白名单"的跨版断裂（README 已定策略：同 commit 成对发布）。
+  // 本杆不 import tools 测试，而是把它源码里那一行读回来比字面量——这样它才会真的拦单边 bump。
+  const toolsTest = await fs.readFile(new URL('../../tools/tests/exported-artifact.test.ts', import.meta.url), 'utf8')
+  const toolsMin = /const MIN_VERSION = \[(\d+),\s*(\d+),\s*(\d+)\]/u.exec(toolsTest)
+  assert.ok(toolsMin, 'tools 侧 exported-artifact 必须仍用 `const MIN_VERSION = [a, b, c]` 写法（本杆靠它读下限）')
+  const toolsFloor = [Number(toolsMin[1]), Number(toolsMin[2]), Number(toolsMin[3])]
+  assert.deepEqual(toolsFloor, MIN_VERSION,
+    `host 树版本下限 [${MIN_VERSION.join(', ')}] 与 tools 树 [${toolsFloor.join(', ')}] 不等 ⇒ 有一侧单独 bump，跨版配对破裂`)
 })
 
 test('production Host export fails closed for required shared Chromium', () => {

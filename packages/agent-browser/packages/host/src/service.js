@@ -17,6 +17,7 @@ import {
   DEFAULT_CAPABILITIES,
   FRAME_ACK_TIMEOUT_MS,
   MAX_SCREENCAST_FRAME_BYTES,
+  MAX_SNAPSHOT_NODES,
   MAX_TEXT_INPUT_CHARS,
   NAVIGATION_TIMEOUT_MS,
   errorMessage,
@@ -25,6 +26,8 @@ import {
   isPrivateNetworkUrl,
   originOf,
   parseClientMessage,
+  DIFFERENCE_BYTE_GATE,
+  DIFFERENCE_GATE_MODES,
   redactUrl,
   revealMessage,
   shouldTakeUserControl,
@@ -181,13 +184,13 @@ function isLiveFrameFresh(live, session, maxAgeMs) {
 }
 
 /**
- * 一次等待结算事件的**归属三态**（导航事件归属三态）。
+ * 一次等待结算事件的**归属三态**（R6 / 上游等待账本的 `trigger_target` 的判据搬运）。
  *
  * `target`  = 这次事件确实是这笔等待在等的那个文档；
  * `other`   = 明确属于别的导航/别的文档 ⇒ 不得拿它结清这笔等待；
  * `unknown` = 判不出来。**保留旧件的放宽结算**，交付里如实标 unknown。
  *
- * 判序（先硬后软，与既有三态判据同构）：
+ * 判序（先硬后软，与 参照件 的 `?:` 链同构）：
  *   ① 帧/loader 期望：调用方显式声明了就**只认**相符的事件（这是最硬的一条，能防
  *      "同一次导航里子资源 load 冒充主文档 load"）；
  *   ② epoch：两笔的 epoch 都判得出来且不同 ⇒ `other`；相同 ⇒ `target`；
@@ -233,6 +236,24 @@ export class AgentBrowserHost extends EventEmitter {
       // 足够覆盖"刚 start 流、第一帧还在路上"的正常场景；等不到才按无帧拒绝。
       // 设 0 = 不等待（旧 0.2.12 行为，留给需要严格零延迟的嵌入方）。
       liveFrameWaitMs: 250,
+      // 0.2.14 · Swift 清扫九道的适配（见 src/sweep.js 与 docs/SWIFT-PORT-20261213.md）。
+      // 降载是**行为变更**（会少发节点），所以给维护者留一键回退：false = 逐字回到 0.2.13 的线性清洗。
+      snapshotReduction: true,
+      // 差分行相对**上一拍**给出；这条预算是 DSH 侧自定的工程值，**不是 Codex 的数**
+      // （Codex 的行预算阈值在本盘证据里是未关账项：上游研究终稿的阈值一节 已把“600 行”这一猜测值打回）。
+      differenceLineBudget: 32,
+      differenceLines: true,
+      // 差量闸 · 差量闸的来源：'count'（默认，既有行为）| 'byte'（渲染字节双闸）| 'shadow'（只记账）。
+      // 默认必须是 count —— 换判据属行为变更，先由 shadow 采够 OP-03 的账，再由维护者择期切。
+      differenceGate: 'count',
+      // 地板与比率帽借自**本仓逆向台账**的实测标定（protocol.js 的 internal-ledger 常数，
+      // 账在本仓逆向台账 §S4·M-401；参照件侧阈值未关账，见同处的不贴 reference-calibrated 的理由）；
+      // 这里给的是**可配置入口**，DSH 自己的真页分布未标定前不许写死成结论。
+      differenceFloorBytes: DIFFERENCE_BYTE_GATE.floorBytes,
+      differenceRatioNumerator: DIFFERENCE_BYTE_GATE.ratioNumerator,
+      differenceRatioDenominator: DIFFERENCE_BYTE_GATE.ratioDenominator,
+      // 差量闸 · 差分化交付（消费端只回骨架+差分行）。默认关：先量，别先改。
+      deltaDelivery: false,
       cdpTimeoutMs: 10_000,
       navigationTimeoutMs: NAVIGATION_TIMEOUT_MS,
       browserProcessScope: 'session',
@@ -287,6 +308,29 @@ export class AgentBrowserHost extends EventEmitter {
     }
     if (!Number.isInteger(this.config.liveFrameWaitMs) || this.config.liveFrameWaitMs < 0 || this.config.liveFrameWaitMs > 5_000) {
       fail(ERROR_CODES.INVALID_ARGUMENT, 'liveFrameWaitMs must be an integer in [0, 5000]')
+    }
+    if (!Number.isInteger(this.config.differenceLineBudget) || this.config.differenceLineBudget < 1 || this.config.differenceLineBudget > MAX_SNAPSHOT_NODES) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, `differenceLineBudget must be an integer in [1, ${MAX_SNAPSHOT_NODES}]`)
+    }
+    if (typeof this.config.snapshotReduction !== 'boolean') {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'snapshotReduction must be a boolean')
+    }
+    if (typeof this.config.differenceLines !== 'boolean') {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'differenceLines must be a boolean')
+    }
+    if (!DIFFERENCE_GATE_MODES.includes(this.config.differenceGate)) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, `differenceGate must be one of ${DIFFERENCE_GATE_MODES.join(', ')}`)
+    }
+    if (!Number.isInteger(this.config.differenceFloorBytes) || this.config.differenceFloorBytes < 1) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'differenceFloorBytes must be a positive integer')
+    }
+    if (!Number.isInteger(this.config.differenceRatioNumerator) || this.config.differenceRatioNumerator < 0
+      || !Number.isInteger(this.config.differenceRatioDenominator) || this.config.differenceRatioDenominator < 1
+      || this.config.differenceRatioNumerator > this.config.differenceRatioDenominator) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'differenceRatio must be an integer fraction in [0, 1]')
+    }
+    if (typeof this.config.deltaDelivery !== 'boolean') {
+      fail(ERROR_CODES.INVALID_ARGUMENT, 'deltaDelivery must be a boolean')
     }
     if (!['block-sensitive', 'same-origin', 'allow'].includes(this.config.subresourcePolicy)) {
       fail(ERROR_CODES.INVALID_ARGUMENT, 'subresourcePolicy is invalid')
@@ -1081,6 +1125,9 @@ export class AgentBrowserHost extends EventEmitter {
         serviceWorkerGuardSessions: new Set(),
         snapshot: undefined,
         snapshotCounter: 0,
+        // 差分行基线（上一拍的稳定身份 + 渲染行）。每次 invalidateSnapshot / 新会话都必须清空，
+        // 否则会拿旧页当基线（见 invalidateSnapshot 的注释）。
+        snapshotRender: undefined,
         inputQueue: new InputQueue(),
         clients: new Set(),
         waiters: [],
@@ -1452,12 +1499,28 @@ export class AgentBrowserHost extends EventEmitter {
     return captureSnapshot(browserCdp(session.browser), session, {
       signal: normalized.signal,
       includeUrlDetails: normalized.options.includeUrlDetails === true,
+      // snapshotReduction:false ⇒ 一键回到 0.2.13 的线性清洗（降载是行为变更，必须留退路）。
+      reduce: this.config.snapshotReduction !== false,
+      snapshotDiff: {
+        ...(Number.isInteger(this.config.differenceLineBudget) ? { lineBudget: this.config.differenceLineBudget } : {}),
+        // differenceLines:false = 关掉差分行这件事本身（不是"忽略预算"，预算关了仍会交残片）。
+        disabled: this.config.differenceLines === false,
+        // 差量闸：判据来源可切。byte/shadow 才会带上字节账（count 路径逐字保持既有形状）。
+        gateMode: this.config.differenceGate,
+        floorBytes: this.config.differenceFloorBytes,
+        ratioNumerator: this.config.differenceRatioNumerator,
+        ratioDenominator: this.config.differenceRatioDenominator,
+      },
+      // 差量闸：差分化交付总开关（默认 false ⇒ 只算账不兑现；byte 闸 + true 才少发 nodes）。
+      delta: { enabled: this.config.deltaDelivery === true },
     })
   }
 
   async click(agent, args, signal) {
     return this.runNodeAction(agent, args, signal, async (session, _snapshot, node) => {
       const cdp = browserCdp(session.browser)
+      // F-01 (发布线 0.2.13 修复回补): before a click the target is scrolled into view and its
+      // center is measured again, so an offscreen element is not clicked at a stale position.
       await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: node.backendNodeId }, session.cdpSessionId, signal)
       const box = await cdp.send('DOM.getBoxModel', { backendNodeId: node.backendNodeId }, session.cdpSessionId, signal)
       const point = pointFromBoxModel(box?.model)
@@ -1545,7 +1608,8 @@ export class AgentBrowserHost extends EventEmitter {
     const cdp = browserCdp(session.browser)
     await assertNoVisibleCredentials(cdp, session, { signal })
     throwIfAborted(signal)
-    // R1（d01）· live 帧不得静默降级。同一条路径上的既有语义是
+    // R1（d01）· live 帧不得静默降级。Codex 参照件 在同一条路径上的原文是
+    // `if(n?.livePreview)throw new Error("No live screencast frame")`（S 级逐字），即
     // **请求实时帧而实时帧不在时直接抛错**，绝不回退到 Page.captureScreenshot。
     // 回退的后果不是"截图质量差一点"，而是**模型以为拿到的是实时态、拿到的却是另一时刻的静态重绘**
     // —— 它会基于这个画面继续判断下一步动作（本杆钉的就是这条因果）。
@@ -1627,6 +1691,10 @@ export class AgentBrowserHost extends EventEmitter {
 
   invalidateSnapshot(session) {
     session.snapshot = undefined
+    // ⚑ 差分行基线一起清：导航之后的页面和导航之前那棵树**不是同一个东西**，
+    //   留着它当基线会把"换了一页"报成"改了 200 行"，把最有用的 reason='changed' 灌成噪声。
+    //   清了之后首拍如实报 no-base（见 src/sweep.js 的 reason 值域）。
+    session.snapshotRender = undefined
     session.revision += 1
     session.fence += 1
     session.status.revision = session.revision
@@ -1702,8 +1770,8 @@ export class AgentBrowserHost extends EventEmitter {
         //
         // 旧件按 method 一锅端 ⇒ 一次 load 事件会同时结掉两笔属于不同 navigation epoch 的等待，
         // 第二笔等于被别人的导航放行（f2p d05 的红断言原文）。
-        // 0.2.13 改为**逐个结清**：结算端按 epoch 精确匹配，语义对齐等待账本
-        // `trigger_target ∈ {target, other, unknown}` 三态——
+        // 0.2.13 改为**逐个结清**：结算端按 epoch 精确匹配，语义对齐 参照件 等待账本
+        // `trigger_target ∈ {target, other, unknown}` 三态（上游等待账本条目）——
         // 归属判不出来就是 unknown，**不把"没证据"写成"没问题"**。
         //
         // ⚑ 单等待场景必须逐字节不变（任务书反向护栏）：waiter.waiterFrame/waiterLoaderId
@@ -1721,10 +1789,10 @@ export class AgentBrowserHost extends EventEmitter {
           reject(new HostError(ERROR_CODES.NAVIGATION_TIMEOUT, 'Navigation timed out', { url: session.status.url, source: session.activeNavigation?.source }))
         }, timeoutMs),
       }
-      // Keep the timeout timer referenced: it is the waiter's sole resolution
-      // source. An unref'd timer lets Node <=22 drain the event loop before the
-      // stable NAVIGATION_TIMEOUT can be reported. cleanup() clears it on every
-      // settle path, so it cannot outlive the wait.
+      // F-01 (发布线 0.2.13 修复回补): Keep the timeout timer referenced: it is the waiter's
+      // sole resolution source. An unref'd timer lets Node <=22 drain the event loop before the
+      // stable NAVIGATION_TIMEOUT can be reported. cleanup() clears it on every settle path, so
+      // it cannot outlive the wait.
       session.waiters.push(waiter)
       signal?.addEventListener('abort', onAbort, { once: true })
     })
@@ -2073,7 +2141,8 @@ export class AgentBrowserHost extends EventEmitter {
   /**
    * 结算等待：0.2.13 起**逐个结清**（R6 / f2p d05 转绿），不是同名一锅端。
    *
-   * 判据形状采用等待账本的三态归属——但采用**判据**不是字面：那套记的是"目标帧 / 别的帧 / 不知道"，
+   * 判据形状照抄 参照件 等待账本的三态归属（上游等待账本条目)` / L4669@36064
+   * `trigger_target`）——但抄的是**判据**不是字面：那套记的是"目标帧 / 别的帧 / 不知道"，
    * 这里记的是"这笔等待的目标导航 / 别的导航 / 不知道"。三态而非两态是本改动最要紧的一条：
    * **"不知道"是一等公民**，宁可写 unknown 也不把"没证据"写成"没问题"。
    *

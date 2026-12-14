@@ -1138,6 +1138,14 @@ var SNAPSHOT_TTL_MS = 3e4;
 var MAX_SNAPSHOT_NODES = 200;
 var MAX_SNAPSHOT_CANDIDATES = MAX_SNAPSHOT_NODES * 5;
 var MAX_SNAPSHOT_CHARS = 2e4;
+var DIFFERENCE_BYTE_GATE = Object.freeze({
+  floorBytes: 1e3,
+  ratioNumerator: 7,
+  ratioDenominator: 10,
+  source: "internal-ledger"
+});
+var DIFFERENCE_COUNT_BUDGET = Object.freeze({ limit: 32, source: "dsh-engineering" });
+var DIFFERENCE_GATE_MODES = Object.freeze(["count", "byte", "shadow"]);
 var MAX_TEXT_INPUT_CHARS = 2e4;
 var NAVIGATION_TIMEOUT_MS = 6e4;
 var DEFAULT_CAPABILITIES = Object.freeze({
@@ -2655,7 +2663,7 @@ async function terminateHelper(context, ready, graceMs, inspect = processInfo) {
   const deadline = Date.now() + graceMs;
   while (Date.now() < deadline && await pidAlive(ready.helperPid)) await sleep(25);
   if (await pidAlive(ready.helperPid)) {
-    const current = await verifiedProcess(ready.helperPid, [context.helperExecutablePath]);
+    const current = await verifiedProcess(ready.helperPid, [context.helperExecutablePath], inspect);
     if (!current) return false;
     try {
       process.kill(ready.helperPid, "SIGKILL");
@@ -3958,6 +3966,588 @@ async function installWebRtcGuard(cdp, sessionId, targetType, signal) {
 // packages/host/src/snapshot.js
 init_errors();
 import { randomUUID as randomUUID2 } from "node:crypto";
+
+// packages/host/src/sweep.js
+var SNAPSHOT_PIPELINE = Object.freeze([
+  {
+    name: "associateTitleUIElements",
+    active: false,
+    note: "Codex \u89C4\u52190 \u505A\u6807\u9898\u2192\u63A7\u4EF6\u5173\u8054\u3002DSH \u7684 name \u7531 CDP \u81EA\u5DF1\u7B97\uFF08AXName \u5DF2\u542B labelledby \u5408\u6210\uFF09\uFF0C\u65E0\u72EC\u7ACB\u6807\u9898\u817F\uFF0C\u6284\u4E86\u662F\u7A7A\u8F6C\u3002"
+  },
+  {
+    name: "flattenIntoSelectableAncestor",
+    active: false,
+    note: 'Codex \u89C4\u52191 \u7684 promote \u817F\u4F9D\u8D56"\u540E\u4EE3 AX value \u53EF\u7528\u4E14 typeCode!=2"\uFF0C\u800C typeCode \u8BED\u4E49\u4EC5 \u9AD8\u7F6E\u4FE1\uFF08\u4E0A\u6E38\u7814\u7A76\u7EC8\u7A3F \xA7\u2462 \u672A\u5173\uFF09\uFF1B\u4E24\u4E2A abort guard \u5C5E\u6027\u540D\u5C5E\u53D6\u8BC1\u672A\u8DB3\u3002\u4E0D\u731C\u3002'
+  },
+  {
+    name: "pruneNonDescriptiveSubtrees",
+    active: false,
+    note: "Codex \u89C4\u52192 \u5224\u5B9A\u5F0F\u7B2C\u4E00\u5F0F\u662F `contextType != 0`\uFF1Braw 0 \u6781\u53EF\u80FD = fullTree \u21D2 **\u8FD9\u9053\u5728 fullTree \u4E0A\u4E0B\u6587\u672C\u6765\u5C31\u4E0D\u526A**\uFF08\u4E0A\u6E38\u7814\u7A76\u62A5\u544A \u4EA7\u54C1\u7ED3\u8BBA\uFF09\u3002DSH \u5FEB\u7167\u8BED\u4E49\u7B49\u4EF7 fullTree \u21D2 \u6284\u6210\u526A\u679D\u5C31\u662F\u62FF\u6CA1\u7834\u8BD1\u7684\u5F00\u5173\u5F53\u5DF2\u77E5\uFF0C\u4F1A\u5220\u6389\u4E00\u5207\u65E0\u540D\u65E0\u503C\u7684\u53EF\u70B9\u76EE\u6807\u3002"
+  },
+  { name: "pruneEmptyDisabledElements", active: true, note: '\u56DB\u6761\u95F8\u95E8\u5168\u662F O \u7EA7\u5C5E\u6027\u540D\uFF08isEnabled / isFocused / children / hasDescriptiveAttributes\uFF09\u3002DSH \u4FA7\u6539\u6210"\u6807\u8BB0 + \u5C5E\u6027\u786E\u8BA4\u540E\u5220"\u3002' },
+  { name: "mergeSingleItemGroups", active: true, note: '\u51FA\u53E3 \u51FA\u53E3 `.replaced` \u21D2 \u7167\u6284"\u91CD\u542F\u904D\u5386"\uFF08\u6709\u754C\uFF09\u3002\u9644\u52A0\u95F8"\u72EC\u5B50 kind<2"\u7684\u5B57\u6BB5\u540D\u672A\u5173\u8D26 \u21D2 **\u4E0D\u6284\u8BE5\u95F8**\uFF08\u5B81\u5C11\u5E76\u4E00\u5C42\uFF09\u3002' },
+  { name: "flattenRedundantHierarchy", active: true, note: "\u540C\u578B\u6BD4\u8F83 + splice\uFF1B\u51FA\u53E3 \u51FA\u53E3 `.transformed`\uFF08\u539F\u5730\uFF0C\u4E0D\u91CD\u542F\uFF09\u2014\u2014\u4E0E \u89C4\u52194 \u7684\u5206\u754C\u5C31\u5728\u8FD9\u4E24\u4E2A tag \u4E0A\u3002" },
+  {
+    name: "flattenRepetitiveStaticText",
+    active: false,
+    note: 'Codex \u89C4\u52196 \u7684\u5339\u914D\u65B9\u5411\u662F"\u5B50\u6587\u672C\u5305\u542B\u7236\u6587\u672C"\uFF08\u4E0E \u89C4\u52198 \u7684"\u76F8\u90BB\u540C\u578B\u6BB5"\u76F8\u53CD\uFF09\u3002\u65B9\u5411\u4E0D\u540C\u7684\u4E24\u9053\u540C\u65F6\u5F00\u4F1A\u4E92\u76F8\u5403\u8282\u70B9\uFF0C\u9700\u771F\u5B9E\u9875\u9762\u6837\u672C\u5355\u9A8C\uFF0C\u672C\u8F6E\u4E0D\u5F00\u3002'
+  },
+  {
+    name: "flattenLinksIntoMarkdownText",
+    active: false,
+    note: "Codex \u89C4\u52197 \u628A link \u964D\u7EA7\u6210 staticText + markdown \u4E32\u3002DSH \u7684 nodeId \u662F\u52A8\u4F5C\u53E5\u67C4\uFF1A\u6539 role \u4F1A\u8BA9 click \u76EE\u6807\u4ECE link \u6F02\u5230\u5408\u6210\u8282\u70B9\u4E0A\uFF0C\u5C5E**\u884C\u4E3A\u53D8\u66F4**\u4E0D\u662F\u964D\u8F7D\uFF0C\u9700\u7EF4\u62A4\u8005\u62CD\u677F\u3002"
+  },
+  {
+    name: "mergeTextOnlySiblings",
+    active: true,
+    note: "guard B \u7528 \u89C4\u52198 \u81EA\u5DF1\u7684 isFocusable\uFF08\u65E9\u671F\u7A3F\u66FE\u8BEF\u7167\u6284 \u89C4\u52193 \u7684 isFocused\uFF0C\u540E\u6309\u590D\u6838\u7ED3\u8BBA\u6539\u56DE isFocusable\uFF09\u3002\u5408\u5E76**\u53EF\u88AB\u5C5E\u6027\u5426\u51B3**\uFF1A\u4EFB\u4E00\u5E76\u5165\u6210\u5458\u662F\u9690\u85CF/\u51ED\u636E\u9762 \u21D2 \u6574\u6BB5\u4E0D\u5E76\uFF08\u4E0D\u8BB8\u628A\u9690\u85CF\u6587\u5B57\u642C\u8FDB\u53EF\u89C1\u5FEB\u7167\uFF09\u3002"
+  }
+]);
+var ACTIVE_PIPELINE_ORDER = Object.freeze(
+  SNAPSHOT_PIPELINE.filter((stage) => stage.active).map((stage) => stage.name)
+);
+var INTERACTIVE_ROLES = /* @__PURE__ */ new Set([
+  "button",
+  "link",
+  "textbox",
+  "searchbox",
+  "combobox",
+  "checkbox",
+  "radio",
+  "switch",
+  "slider",
+  "spinbutton",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "tab",
+  "listbox",
+  "treeitem",
+  "row",
+  "columnheader",
+  "rowheader",
+  "webarea"
+]);
+var TEXT_SURFACE_ROLES = /* @__PURE__ */ new Set(["textbox", "searchbox", "textarea", "spinbutton", "combobox"]);
+var TEXT_ROLES = /* @__PURE__ */ new Set(["statext", "statictext"]);
+var DESCRIPTIVE_ROLES = /* @__PURE__ */ new Set(["image"]);
+var MAX_ANCESTOR_HOPS = 64;
+var MAX_REPLACED_PASSES = 8;
+var TEXT_SEGMENT_CHARS = 160;
+function trimmedText(value) {
+  if (value === void 0 || value === null) return "";
+  return String(value).replace(/\s+/gu, " ").trim();
+}
+function roleOf(ax) {
+  return String(ax?.role?.value ?? "generic").toLowerCase();
+}
+function ownText(ax) {
+  return trimmedText(ax?.name?.value);
+}
+function propertyValue(ax, name2) {
+  const properties = ax?.properties;
+  if (!Array.isArray(properties)) return void 0;
+  for (const property of properties) {
+    if (property?.name === name2) return property?.value?.value;
+  }
+  return void 0;
+}
+function truthyProperty(ax, name2) {
+  const value = propertyValue(ax, name2);
+  return value === true || value === "true" || value === 1;
+}
+function isEditableSurface(ax) {
+  const value = propertyValue(ax, "editable");
+  if (value === void 0 || value === null) return false;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  const text = String(value).trim().toLowerCase();
+  return text.length > 0 && text !== "false" && text !== "undefined" && text !== "0";
+}
+function hasDescriptiveAttributes(ax) {
+  if (ownText(ax)) return true;
+  if (trimmedText(ax?.description?.value)) return true;
+  if (trimmedText(ax?.value?.value)) return true;
+  if (DESCRIPTIVE_ROLES.has(roleOf(ax))) return true;
+  return false;
+}
+function isActionHandle(ax) {
+  if (INTERACTIVE_ROLES.has(roleOf(ax))) return true;
+  if (TEXT_SURFACE_ROLES.has(roleOf(ax))) return true;
+  if (truthyProperty(ax, "focusable")) return true;
+  if (isEditableSurface(ax)) return true;
+  if (truthyProperty(ax, "settable")) return true;
+  if (truthyProperty(ax, "multiline")) return true;
+  return false;
+}
+function rawRole(ax) {
+  return String(ax?.role?.value ?? "generic");
+}
+function isEligible(ax, skipRoles) {
+  return !ax?.ignored && ax?.backendDOMNodeId !== void 0 && !skipRoles.has(rawRole(ax));
+}
+function projectAXTree(axNodes, { skipRoles }) {
+  const nodes = Array.isArray(axNodes) ? axNodes : [];
+  const byId = /* @__PURE__ */ new Map();
+  for (const ax of nodes) {
+    if (typeof ax?.nodeId === "string" && ax.nodeId.length > 0) byId.set(ax.nodeId, ax);
+  }
+  if (nodes.length === 0 || byId.size !== nodes.length) return { projected: false };
+  const parentOf = /* @__PURE__ */ new Map();
+  for (const ax of nodes) {
+    if (!Array.isArray(ax.childIds)) continue;
+    for (const childId of ax.childIds) {
+      if (childId === ax.nodeId) continue;
+      if (!parentOf.has(childId)) parentOf.set(childId, ax.nodeId);
+    }
+  }
+  const items = /* @__PURE__ */ new Map();
+  let index = 0;
+  for (const ax of nodes) {
+    if (!isEligible(ax, skipRoles)) continue;
+    items.set(ax.nodeId, { id: ax.nodeId, ax, children: [], parent: null, index: index++ });
+  }
+  const nearestEligibleAncestor = (ax) => {
+    const seen = /* @__PURE__ */ new Set([ax.nodeId]);
+    let cursorId = typeof ax.parentId === "string" ? ax.parentId : parentOf.get(ax.nodeId);
+    for (let hop = 0; hop < MAX_ANCESTOR_HOPS && cursorId !== void 0; hop += 1) {
+      if (seen.has(cursorId)) return null;
+      seen.add(cursorId);
+      if (items.has(cursorId)) return cursorId;
+      const next = byId.get(cursorId);
+      cursorId = typeof next?.parentId === "string" ? next.parentId : parentOf.get(cursorId);
+    }
+    return null;
+  };
+  const roots = [];
+  for (const item of items.values()) {
+    const ancestorId = nearestEligibleAncestor(item.ax);
+    const parent = ancestorId === null || ancestorId === void 0 ? null : items.get(ancestorId);
+    if (parent === null || parent === void 0 || parent === item) {
+      item.parent = null;
+      roots.push(item);
+      continue;
+    }
+    item.parent = parent;
+    parent.children.push(item);
+  }
+  for (const item of items.values()) item.children.sort((a, b) => a.index - b.index);
+  roots.sort((a, b) => a.index - b.index);
+  return { projected: true, items, roots };
+}
+function detach(item) {
+  const parent = item.parent;
+  if (parent === null || parent === void 0) return;
+  const at = parent.children.indexOf(item);
+  if (at >= 0) parent.children.splice(at, 1);
+  item.parent = null;
+}
+function removeItem(root, item) {
+  detach(item);
+  item.children = [];
+  item.removed = true;
+  root.items.delete(item.id);
+}
+function walkTree(root, visit) {
+  const walk = (item) => {
+    for (const child of [...item.children]) {
+      if (child.removed === true) continue;
+      walk(child);
+    }
+    if (item.removed === true) return;
+    visit(item);
+  };
+  for (const item of [...root.roots]) {
+    if (item.removed === true) continue;
+    walk(item);
+  }
+}
+function markEmptyDisabledCandidates(root) {
+  let marked = 0;
+  walkTree(root, (item) => {
+    if (TEXT_SURFACE_ROLES.has(roleOf(item.ax))) return;
+    if (roleOf(item.ax) === "link") return;
+    if (truthyProperty(item.ax, "disabled") === false) return;
+    if (truthyProperty(item.ax, "focused")) return;
+    if (item.children.length !== 0) return;
+    if (hasDescriptiveAttributes(item.ax)) return;
+    item.pruneEmptyDisabled = true;
+    marked += 1;
+  });
+  return marked;
+}
+function mergeSingleItemGroups(root) {
+  let replaced = 0;
+  let restarts = 0;
+  for (let pass = 0; pass < MAX_REPLACED_PASSES; pass += 1) {
+    let hitThisPass = 0;
+    for (const item of [...root.items.values()]) {
+      if (item.removed === true) continue;
+      if (roleOf(item.ax) !== "group") continue;
+      if (isActionHandle(item.ax)) continue;
+      if (truthyProperty(item.ax, "focused")) continue;
+      if (hasDescriptiveAttributes(item.ax)) continue;
+      if (item.children.length !== 1) continue;
+      const only = item.children[0];
+      if (only === void 0 || only.removed === true) continue;
+      const parent = item.parent;
+      if (parent === null || parent === void 0) {
+        const at = root.roots.indexOf(item);
+        only.parent = null;
+        if (at >= 0) root.roots[at] = only;
+        else root.roots.push(only);
+      } else {
+        const at = parent.children.indexOf(item);
+        if (at >= 0) parent.children[at] = only;
+        else parent.children.push(only);
+        only.parent = parent;
+      }
+      item.children = [];
+      item.removed = true;
+      root.items.delete(item.id);
+      replaced += 1;
+      hitThisPass += 1;
+    }
+    if (hitThisPass === 0) break;
+    if (pass > 0) restarts += 1;
+  }
+  return { replaced, restarts };
+}
+function flattenRedundantHierarchy(root) {
+  let flattened = 0;
+  walkTree(root, (item) => {
+    if (isActionHandle(item.ax)) return;
+    if (truthyProperty(item.ax, "focused")) return;
+    if (hasDescriptiveAttributes(item.ax)) return;
+    if (item.children.length === 0) return;
+    const role = roleOf(item.ax);
+    for (const child of [...item.children]) {
+      if (child.removed === true) continue;
+      if (roleOf(child.ax) !== role) continue;
+      if (isActionHandle(child.ax)) continue;
+      if (hasDescriptiveAttributes(child.ax)) continue;
+      if (truthyProperty(child.ax, "focused")) continue;
+      if (truthyProperty(child.ax, "focusable")) continue;
+      if (child.pruneEmptyDisabled === true) continue;
+      const at = item.children.indexOf(child);
+      if (at < 0) continue;
+      const grandchildren = [...child.children];
+      item.children.splice(at, 1, ...grandchildren);
+      for (const grandchild of grandchildren) grandchild.parent = item;
+      child.children = [];
+      child.removed = true;
+      root.items.delete(child.id);
+      flattened += 1;
+    }
+  });
+  return flattened;
+}
+function mergeTextOnlySiblings(root, { sensitiveText } = {}) {
+  let runs = 0;
+  let mergedMembers = 0;
+  const isText = (child) => TEXT_ROLES.has(roleOf(child.ax)) && ownText(child.ax).length > 0 && !isActionHandle(child.ax) && child.children.length === 0 && (sensitiveText === void 0 || !sensitiveText(ownText(child.ax)));
+  walkTree(root, (item) => {
+    if (isActionHandle(item.ax)) return;
+    if (truthyProperty(item.ax, "focusable")) return;
+    if (item.children.length < 2) return;
+    let index = 0;
+    while (index < item.children.length) {
+      let end = index;
+      while (end < item.children.length && isText(item.children[end])) end += 1;
+      const length = end - index;
+      if (length <= 1) {
+        index = end > index ? end : index + 1;
+        continue;
+      }
+      runs += 1;
+      const run = item.children.slice(index, end);
+      const chunks = [];
+      let current = [];
+      let currentLength = 0;
+      for (const child of run) {
+        const text = ownText(child.ax);
+        const addition = current.length === 0 ? text.length : text.length + 1;
+        if (currentLength + addition > TEXT_SEGMENT_CHARS && current.length > 0) {
+          chunks.push(current);
+          current = [child];
+          currentLength = text.length;
+          continue;
+        }
+        current.push(child);
+        currentLength += addition;
+      }
+      if (current.length > 0) chunks.push(current);
+      const spliced = [];
+      for (const chunk of chunks) {
+        const [carrier, ...absorbed] = chunk;
+        carrier.ax = {
+          ...carrier.ax,
+          name: { value: chunk.map((child) => ownText(child.ax)).join(" ") },
+          dshMergedMembers: chunk.map((child) => ({
+            axNodeId: child.id,
+            backendNodeId: child.ax.backendDOMNodeId,
+            text: ownText(child.ax),
+            // F-05 修复轮补：否决路径（snapshot.js）要把成员放回独立可见面，需要原 role
+            //（丢了这个字段，恢复出来的节点会全部冒充 StaticText）。
+            role: rawRole(child.ax)
+          }))
+        };
+        for (const absorbedItem of absorbed) removeItem(root, absorbedItem);
+        mergedMembers += absorbed.length;
+        spliced.push(carrier);
+      }
+      item.children.splice(index, length, ...spliced);
+      for (const survivor of spliced) survivor.parent = item;
+      index += spliced.length;
+    }
+  });
+  return { runs, mergedMembers };
+}
+function sweepAXTree(axNodes, { skipRoles, sensitiveText }) {
+  const source = Array.isArray(axNodes) ? axNodes : [];
+  const eligibleCount = source.filter((ax) => isEligible(ax, skipRoles)).length;
+  const stats = {
+    applied: false,
+    reason: "unprojectable-tree",
+    eligibleBefore: eligibleCount,
+    eligibleAfter: eligibleCount,
+    markedEmptyDisabled: 0,
+    // 规则3 候选（真删点延后）
+    removedEmptyDisabled: 0,
+    // 规则3 已确认删除（属性核过：非凭据、非文件、非隐藏）
+    rescuedEmptyDisabled: 0,
+    // 规则3 候选被 DOM 属性救回（凭据/文件/隐藏面 ⇒ 不删）
+    replacedSingleItemGroups: 0,
+    // 规则4（出口 .replaced）
+    replacedRestarts: 0,
+    // `.replaced` 重启轮数（重启是否真的在跑，这一计数就是可观测面）
+    flattenedRedundantHierarchy: 0,
+    // 规则5（出口 .transformed）
+    mergedTextSiblingRuns: 0,
+    // 规则8（出口 .transformed）
+    mergedTextMembers: 0,
+    unmergedTextRuns: 0,
+    // 规则8 被属性否决的段数（安全优先，宁可不并）
+    runOrder: []
+  };
+  const projected = projectAXTree(source, { skipRoles });
+  if (projected.projected !== true) return { swept: null, stats };
+  if (projected.roots.length === 0 && projected.items.size > 0) return { swept: null, stats };
+  const root = { items: projected.items, roots: projected.roots };
+  const stages = {
+    pruneEmptyDisabledElements: () => {
+      stats.markedEmptyDisabled = markEmptyDisabledCandidates(root);
+    },
+    mergeSingleItemGroups: () => {
+      const { replaced, restarts } = mergeSingleItemGroups(root);
+      stats.replacedSingleItemGroups = replaced;
+      stats.replacedRestarts = restarts;
+    },
+    flattenRedundantHierarchy: () => {
+      stats.flattenedRedundantHierarchy = flattenRedundantHierarchy(root);
+    },
+    mergeTextOnlySiblings: () => {
+      const { runs, mergedMembers } = mergeTextOnlySiblings(root, { sensitiveText });
+      stats.mergedTextSiblingRuns = runs;
+      stats.mergedTextMembers = mergedMembers;
+    }
+  };
+  for (const name2 of ACTIVE_PIPELINE_ORDER) {
+    const stage = stages[name2];
+    if (stage === void 0) continue;
+    stats.runOrder.push(name2);
+    stage();
+  }
+  const survivors = [];
+  const collect = (item) => {
+    if (item.removed === true) return;
+    survivors.push({
+      ax: { ...item.ax },
+      pruneEmptyDisabled: item.pruneEmptyDisabled === true
+    });
+    for (const child of item.children) collect(child);
+  };
+  for (const item of root.roots) collect(item);
+  stats.applied = true;
+  stats.reason = "swept";
+  stats.eligibleAfter = survivors.length;
+  return { swept: survivors, stats };
+}
+var CHANGE_KINDS = Object.freeze(["none", "insert", "update", "remove"]);
+var DIFFERENCE_LINE_BUDGET = 32;
+function projectDeltaNodes(nodes, difference) {
+  const keep = /* @__PURE__ */ new Set([...difference?.added ?? [], ...difference?.updated ?? []]);
+  const list = Array.isArray(nodes) ? nodes : [];
+  return list.map((node) => {
+    if (keep.has(node?.nodeId)) return node;
+    return {
+      nodeId: node.nodeId,
+      credential: node.credential === true,
+      ...node.blocked === true ? { blocked: true } : {}
+    };
+  });
+}
+function measureDeltaBytes(fullNodes, deltaNodes, lines) {
+  const full = Buffer.byteLength(JSON.stringify(Array.isArray(fullNodes) ? fullNodes : []), "utf8");
+  const diff = Buffer.byteLength(JSON.stringify(Array.isArray(deltaNodes) ? deltaNodes : []), "utf8") + Buffer.byteLength(JSON.stringify(Array.isArray(lines) ? lines : []), "utf8");
+  return {
+    full,
+    diff,
+    saved: full - diff,
+    ratioMilli: full > 0 ? Math.round(diff * 1e3 / full) : 1e3
+  };
+}
+function byteGateVerdict(bytes, options = {}) {
+  const floorBytes = Number.isInteger(options.floorBytes) && options.floorBytes > 0 ? options.floorBytes : DIFFERENCE_BYTE_GATE.floorBytes;
+  const ratioNumerator = Number.isInteger(options.ratioNumerator) && options.ratioNumerator >= 0 ? options.ratioNumerator : DIFFERENCE_BYTE_GATE.ratioNumerator;
+  const ratioDenominator = Number.isInteger(options.ratioDenominator) && options.ratioDenominator > 0 ? options.ratioDenominator : DIFFERENCE_BYTE_GATE.ratioDenominator;
+  const gate = { mode: "byte", floorBytes, ratioNumerator, ratioDenominator };
+  if (bytes.saved < floorBytes) return { available: false, reason: "below-byte-floor", gate };
+  if (bytes.diff * ratioDenominator > bytes.full * ratioNumerator) {
+    return { available: false, reason: "over-byte-ratio", gate };
+  }
+  return { available: true, reason: "changed", gate };
+}
+function renderSnapshotLine(node) {
+  const bounds = node?.bounds;
+  const geometry = bounds ? `${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}` : "";
+  return [
+    String(node?.nodeId ?? ""),
+    String(node?.role ?? "generic"),
+    String(node?.name ?? ""),
+    String(node?.value ?? ""),
+    geometry
+  ].join("\0");
+}
+function renderSnapshot(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  return {
+    keys: list.map((node) => String(node?.key ?? node?.nodeId ?? "")),
+    nodeIds: list.map((node) => String(node?.nodeId ?? "")),
+    lines: list.map((node) => renderSnapshotLine(node))
+  };
+}
+function differenceLines(prior, current, options = {}) {
+  const lineBudget = Number.isInteger(options.lineBudget) && options.lineBudget > 0 ? options.lineBudget : DIFFERENCE_LINE_BUDGET;
+  const ignoreBudget = options.ignoreBudget === true;
+  const gateMode = options.gateMode === "byte" || options.gateMode === "shadow" ? options.gateMode : "count";
+  const verbose = gateMode !== "count";
+  const blank = (reason, extra = {}) => ({
+    available: false,
+    reason,
+    lines: [],
+    added: [],
+    removed: [],
+    addedCount: 0,
+    removedCount: 0,
+    updatedCount: 0,
+    baseSnapshotId: null,
+    ...verbose ? { updated: [] } : {},
+    ...extra
+  });
+  if (options.disabled === true) return blank("disabled");
+  if (prior === void 0 || prior === null) return blank("no-base");
+  if (options.currentGeneration !== void 0 && prior.generation !== options.currentGeneration) {
+    return blank("generation-changed", { baseSnapshotId: prior.snapshotId ?? null });
+  }
+  if (options.currentDocumentKey !== void 0 && prior.documentKey !== void 0 && prior.documentKey !== options.currentDocumentKey) {
+    return blank("document-changed", { baseSnapshotId: prior.snapshotId ?? null });
+  }
+  if (options.currentSnapshotId !== void 0 && prior.snapshotId !== void 0 && prior.snapshotId !== options.currentSnapshotId) {
+    return blank("no-base", { baseSnapshotId: prior.snapshotId ?? null });
+  }
+  const priorKeys = prior.keys ?? [];
+  const priorIndex = new Map(priorKeys.map((key, position) => [key, position]));
+  const nextKeys = current.keys ?? [];
+  const nextSet = new Set(nextKeys);
+  const added = [];
+  const removed = [];
+  const updated = [];
+  const lines = [];
+  let updatedCount = 0;
+  for (let position = 0; position < nextKeys.length; position += 1) {
+    const key = nextKeys[position];
+    const at = priorIndex.get(key);
+    if (at === void 0) {
+      const currentId = (current.nodeIds ?? [])[position] ?? "";
+      added.push(currentId);
+      lines.push(`+ ${currentId} ${renderForLine(current.lines?.[position])}`.trimEnd());
+      continue;
+    }
+    if ((prior.lines ?? [])[at] !== (current.lines ?? [])[position]) {
+      updatedCount += 1;
+      const currentId = (current.nodeIds ?? [])[position] ?? "";
+      updated.push(currentId);
+      lines.push(`~ ${currentId} ${renderForLine(prior.lines?.[at])} -> ${renderForLine(current.lines?.[position])}`.trimEnd());
+    }
+  }
+  for (let position = 0; position < priorKeys.length; position += 1) {
+    if (nextSet.has(priorKeys[position])) continue;
+    const identity = renderForLine(prior.lines?.[position]);
+    removed.push(identity);
+    lines.push(`- ${identity}`);
+  }
+  const used = added.length + removed.length + updatedCount;
+  if (used === 0) {
+    return {
+      available: true,
+      reason: "unchanged",
+      lines: [],
+      added: [],
+      removed: [],
+      addedCount: 0,
+      removedCount: 0,
+      updatedCount: 0,
+      baseSnapshotId: prior.snapshotId ?? null,
+      ...verbose ? { updated: [], budget: { limit: lineBudget, used: 0 } } : {}
+    };
+  }
+  if (gateMode !== "byte" && !ignoreBudget && used > lineBudget) {
+    if (verbose) {
+      return {
+        available: false,
+        reason: "budget-exceeded",
+        lines,
+        added,
+        removed,
+        updated,
+        addedCount: added.length,
+        removedCount: removed.length,
+        updatedCount,
+        baseSnapshotId: prior.snapshotId ?? null,
+        budget: { limit: lineBudget, used }
+      };
+    }
+    return blank("budget-exceeded", {
+      baseSnapshotId: prior.snapshotId ?? null,
+      updatedCount,
+      budget: { limit: lineBudget, used }
+    });
+  }
+  return {
+    available: true,
+    reason: "changed",
+    lines,
+    added,
+    removed,
+    addedCount: added.length,
+    removedCount: removed.length,
+    updatedCount,
+    baseSnapshotId: prior.snapshotId ?? null,
+    budget: { limit: lineBudget, used },
+    ...verbose ? { updated } : {}
+  };
+}
+function renderForLine(line) {
+  if (typeof line !== "string") return "?";
+  const [, role = "", name2 = "", value = "", geometry = ""] = line.split("\0");
+  const label = name2 || value;
+  const head = label ? `${role} "${label}"` : role;
+  return geometry ? `${head} @${geometry}` : head;
+}
+
+// packages/host/src/snapshot.js
 var CREDENTIAL_PATTERN = /(?:password|passwd|pwd|otp|one[-_ ]?time|mfa|2fa|two[-_ ]?factor|verification|recovery|backup code|(?:api|access|private|client|auth)[-_ ]?key|ssn|social security|passport|payment|credit card|card number|cvv|cvc|card expiry|expiration date|bank account|routing number|account number|token|secret|username|user name|email|e-mail|phone|mobile|passcode|(?<![\w-])tel(?![\w-])|credential)/iu;
 var STRONG_SECRET_PATTERN = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:otp|one[- ]time (?:password|code)|verification code|recovery code|backup code|api[- ]?key|private key|ssn|social security number|passport number|payment card number|cvv|cvc)\b|\b(?:sk|pk|rk|ghp|github_pat)_[A-Za-z0-9_-]{16,}\b|\bsk-[A-Za-z0-9_-]{8,}\b|\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|\b\d{3}-\d{2}-\d{4}\b)/iu;
 var EDITABLE_ROLES = /* @__PURE__ */ new Set(["textbox", "searchbox", "combobox", "spinbutton", "textarea"]);
@@ -3967,6 +4557,25 @@ function textOf(value, max = 160) {
   const text = String(value).replace(/\s+/gu, " ").trim();
   if (!text) return void 0;
   return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+}
+function disabledReductionStats(axNodes) {
+  const eligibleCount = (Array.isArray(axNodes) ? axNodes : []).filter((node) => !node.ignored && node.backendDOMNodeId !== void 0 && !SKIP_ROLES.has(node.role?.value)).length;
+  return {
+    applied: false,
+    reason: "disabled-by-config",
+    eligibleBefore: eligibleCount,
+    eligibleAfter: eligibleCount,
+    markedEmptyDisabled: 0,
+    removedEmptyDisabled: 0,
+    rescuedEmptyDisabled: 0,
+    replacedSingleItemGroups: 0,
+    replacedRestarts: 0,
+    flattenedRedundantHierarchy: 0,
+    mergedTextSiblingRuns: 0,
+    mergedTextMembers: 0,
+    unmergedTextRuns: 0,
+    runOrder: []
+  };
 }
 function attributesOf(description) {
   const attributes = description?.node?.attributes;
@@ -4012,25 +4621,121 @@ function isCredentialField(role, name2, attributes) {
 function isStrongSecretText(value) {
   return value !== void 0 && value !== null && STRONG_SECRET_PATTERN.test(String(value));
 }
-async function captureSnapshot(cdp, session, { signal, now = Date.now(), store = true, strict = false, includeUrlDetails = false } = {}) {
+async function captureSnapshot(cdp, session, { signal, now = Date.now(), store = true, strict = false, includeUrlDetails = false, snapshotDiff = {}, reduce = true, delta = {} } = {}) {
   throwIfAborted(signal);
   const cdpSessionId = session.cdpSessionId;
   const [axTree] = await Promise.all([
     cdp.send("Accessibility.getFullAXTree", {}, cdpSessionId, signal)
   ]);
   throwIfAborted(signal);
-  const eligible = (axTree?.nodes ?? []).filter((node) => !node.ignored && node.backendDOMNodeId !== void 0 && !SKIP_ROLES.has(node.role?.value));
+  const rawNodes = axTree?.nodes ?? [];
+  const { swept, stats: reduction } = reduce ? sweepAXTree(rawNodes, {
+    skipRoles: SKIP_ROLES,
+    sensitiveText: (value) => STRONG_SECRET_PATTERN.test(String(value))
+  }) : { swept: null, stats: disabledReductionStats(rawNodes) };
+  const unprojected = rawNodes.filter((node) => !node.ignored && node.backendDOMNodeId !== void 0 && !SKIP_ROLES.has(node.role?.value)).map((ax) => ({ ax }));
+  const eligible = swept ?? unprojected;
   const candidates = eligible.slice(0, MAX_SNAPSHOT_CANDIDATES);
+  const eligibleLength = eligible.length;
+  const rawEligibleLength = swept ? reduction.eligibleBefore : unprojected.length;
   const nodes = [];
   const nodeMap = /* @__PURE__ */ new Map();
   let characters = 0;
-  let truncated = eligible.length > candidates.length;
-  for (const ax of candidates) {
+  const truncation = {
+    reason: null,
+    limits: { candidates: MAX_SNAPSHOT_CANDIDATES, nodes: MAX_SNAPSHOT_NODES, characters: MAX_SNAPSHOT_CHARS },
+    candidatesTotal: eligibleLength,
+    considered: candidates.length,
+    preSweepTotal: rawEligibleLength,
+    dropped: {
+      hidden: 0,
+      geometry: 0,
+      candidateWindow: Math.max(0, eligibleLength - candidates.length),
+      nodeCap: 0,
+      charCap: 0,
+      prunedBySweep: 0
+    }
+  };
+  let truncated = truncation.dropped.candidateWindow > 0;
+  if (truncated) truncation.reason = "candidates";
+  const describeAttributes = async (backendNodeId) => {
+    const description = await cdp.send("DOM.describeNode", { backendNodeId, depth: 0 }, cdpSessionId, signal);
+    return attributesOf(description);
+  };
+  for (const candidate of candidates) {
     if (nodes.length >= MAX_SNAPSHOT_NODES) {
       truncated = true;
+      truncation.reason = truncation.reason ?? "nodes";
+      truncation.dropped.nodeCap = candidates.length - nodes.length;
       break;
     }
     throwIfAborted(signal);
+    const ax = candidate.ax;
+    if (candidate.pruneEmptyDisabled === true) {
+      let pruneAttributes;
+      try {
+        pruneAttributes = await describeAttributes(ax.backendDOMNodeId);
+      } catch (error) {
+        throwIfAborted(signal);
+        if (strict) throw error;
+        pruneAttributes = null;
+      }
+      if (pruneAttributes !== void 0 && pruneAttributes !== null) {
+        const sensitive = isFileInput(pruneAttributes) || isCredentialField(textOf(ax.role?.value, 64) ?? "generic", ax.name?.value, pruneAttributes) || isStrongSecretText(ax.name?.value) || isStrongSecretText(ax.value?.value);
+        const advisoryClickable = pruneAttributes.has("href") || pruneAttributes.has("aria-disabled") && !pruneAttributes.has("disabled");
+        if (sensitive) {
+          reduction.rescuedEmptyDisabled += 1;
+        } else if (advisoryClickable) {
+          reduction.rescuedEmptyDisabled += 1;
+        } else if (isHidden(pruneAttributes)) {
+          truncation.dropped.hidden += 1;
+          reduction.removedEmptyDisabled += 1;
+          continue;
+        } else {
+          truncation.dropped.prunedBySweep += 1;
+          reduction.removedEmptyDisabled += 1;
+          continue;
+        }
+      }
+    }
+    const members = Array.isArray(ax.dshMergedMembers) ? ax.dshMergedMembers : null;
+    let mergedName;
+    if (members !== null && members.length > 1) {
+      let vetoed = false;
+      try {
+        for (const member of members) {
+          const memberAttributes = await describeAttributes(member.backendNodeId);
+          if (memberAttributes === null || memberAttributes === void 0 || memberAttributes.size === 0) {
+            vetoed = true;
+            break;
+          }
+          if (isHidden(memberAttributes)) {
+            vetoed = true;
+            break;
+          }
+        }
+      } catch (error) {
+        throwIfAborted(signal);
+        if (strict) throw error;
+        vetoed = true;
+      }
+      if (vetoed) {
+        reduction.unmergedTextRuns += 1;
+        const at = candidates.indexOf(candidate);
+        const restored = members.slice(1).map((member) => ({
+          ax: {
+            role: { value: member.role ?? "StaticText" },
+            name: { value: member.text },
+            backendDOMNodeId: member.backendNodeId
+          }
+        }));
+        if (at >= 0) candidates.splice(at + 1, 0, ...restored);
+        ax.name = { value: members[0].text };
+        ax.dshMergedMembers = void 0;
+      } else {
+        mergedName = members.map((member) => member.text).join(" ");
+      }
+    }
     let description;
     let box;
     try {
@@ -4042,23 +4747,31 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
     } catch (error) {
       throwIfAborted(signal);
       if (strict) throw error;
+      truncation.dropped.geometry += 1;
       continue;
     }
     const attributes = attributesOf(description);
-    if (isHidden(attributes)) continue;
+    if (isHidden(attributes)) {
+      truncation.dropped.hidden += 1;
+      continue;
+    }
     let point;
     try {
       point = pointFromBoxModel(box?.model);
     } catch (error) {
       throwIfAborted(signal);
       if (strict) fail(ERROR_CODES.NODE_NOT_FOUND, "Visible node has no usable bounding box");
+      truncation.dropped.geometry += 1;
       continue;
     }
-    if (point.width <= 0 || point.height <= 0) continue;
+    if (point.width <= 0 || point.height <= 0) {
+      truncation.dropped.geometry += 1;
+      continue;
+    }
     const role = textOf(ax.role?.value, 64) ?? "generic";
-    const rawName = textOf(ax.name?.value);
+    const rawName = mergedName === void 0 ? textOf(ax.name?.value) : textOf(mergedName);
     const blocked = isFileInput(attributes);
-    const fullName = ax.name?.value === void 0 ? void 0 : String(ax.name.value);
+    const fullName = mergedName !== void 0 ? mergedName : ax.name?.value === void 0 ? void 0 : String(ax.name.value);
     const fullValue = ax.value?.value === void 0 ? void 0 : String(ax.value.value);
     const credential = blocked || isCredentialField(role, fullName, attributes) || isStrongSecretText(fullName) || isStrongSecretText(fullValue);
     const rawValue = credential ? void 0 : textOf(ax.value?.value);
@@ -4067,6 +4780,8 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
     const addedCharacters = (name2?.length ?? 0) + (value?.length ?? 0);
     if (characters + addedCharacters > MAX_SNAPSHOT_CHARS) {
       truncated = true;
+      truncation.reason = truncation.reason ?? "characters";
+      truncation.dropped.charCap = candidates.length - nodes.length;
       break;
     }
     characters += addedCharacters;
@@ -4097,6 +4812,56 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
   }
   throwIfAborted(signal);
   const snapshotId = randomUUID2();
+  const rendered = renderSnapshot(nodes.map((node) => ({ ...node, key: nodeMap.get(node.nodeId)?.backendNodeId })));
+  const fullNodes = nodes;
+  const documentKey = session.mainFrameId === void 0 ? null : String(session.mainFrameId);
+  let difference = differenceLines(session.snapshotRender, rendered, {
+    currentGeneration: session.generation,
+    currentDocumentKey: documentKey,
+    // 基线若不是"当前这张快照"（被别的路径换掉/失效过），弃用它、当没有基线。
+    currentSnapshotId: session.snapshot?.snapshotId,
+    ...snapshotDiff
+  });
+  let deliveredNodes = fullNodes;
+  const gateMode = snapshotDiff.gateMode === "byte" || snapshotDiff.gateMode === "shadow" ? snapshotDiff.gateMode : "count";
+  if (gateMode !== "count" && ["changed", "unchanged", "budget-exceeded"].includes(difference.reason)) {
+    const projected = projectDeltaNodes(fullNodes, difference);
+    const bytes = measureDeltaBytes(fullNodes, projected, difference.lines);
+    const verdict = byteGateVerdict(bytes, snapshotDiff);
+    difference = {
+      ...difference,
+      bytes: { full: bytes.full, diff: bytes.diff, saved: bytes.saved, ratioMilli: bytes.ratioMilli },
+      gate: verdict.gate
+    };
+    if (gateMode === "shadow") {
+      difference = {
+        ...difference,
+        shadow: { mode: "shadow", wouldDeliver: verdict.available, wouldReason: verdict.reason }
+      };
+    } else if (!verdict.available) {
+      difference = {
+        ...difference,
+        available: false,
+        reason: verdict.reason,
+        lines: [],
+        added: [],
+        removed: [],
+        updated: [],
+        addedCount: 0,
+        removedCount: 0,
+        updatedCount: 0
+      };
+    } else if (delta.enabled === true) {
+      difference = {
+        ...difference,
+        available: true,
+        reason: difference.reason === "unchanged" ? "unchanged" : "changed",
+        delivered: true
+      };
+      deliveredNodes = projected;
+    }
+  }
+  const emitObservability = !(reduce === false && snapshotDiff.disabled === true);
   const snapshot = {
     snapshotId,
     sessionId: session.sessionId,
@@ -4107,13 +4872,15 @@ async function captureSnapshot(cdp, session, { signal, now = Date.now(), store =
     origin: session.status.origin,
     url: includeUrlDetails ? session.status.url : redactUrl(session.status.url),
     title: session.status.title,
-    nodes,
+    nodes: deliveredNodes,
     truncated,
+    ...emitObservability ? { truncation, reduction, difference } : {},
     createdAt: now,
     expiresAt: now + SNAPSHOT_TTL_MS
   };
   if (store) {
-    session.snapshot = { ...snapshot, nodeMap };
+    session.snapshot = { ...snapshot, nodes: fullNodes, nodeMap };
+    session.snapshotRender = { ...rendered, snapshotId, generation: session.generation, documentKey };
     session.snapshotCounter += 1;
   }
   return snapshot;
@@ -4354,6 +5121,24 @@ var AgentBrowserHost = class extends EventEmitter {
       // 足够覆盖"刚 start 流、第一帧还在路上"的正常场景；等不到才按无帧拒绝。
       // 设 0 = 不等待（旧 0.2.12 行为，留给需要严格零延迟的嵌入方）。
       liveFrameWaitMs: 250,
+      // 0.2.14 · Swift 清扫九道的适配（见 src/sweep.js 与 docs/SWIFT-PORT-20261213.md）。
+      // 降载是**行为变更**（会少发节点），所以给维护者留一键回退：false = 逐字回到 0.2.13 的线性清洗。
+      snapshotReduction: true,
+      // 差分行相对**上一拍**给出；这条预算是 DSH 侧自定的工程值，**不是 Codex 的数**
+      // （Codex 的行预算阈值在本盘证据里是未关账项：上游研究终稿的阈值一节 已把“600 行”这一猜测值打回）。
+      differenceLineBudget: 32,
+      differenceLines: true,
+      // 差量闸 · 差量闸的来源：'count'（默认，既有行为）| 'byte'（渲染字节双闸）| 'shadow'（只记账）。
+      // 默认必须是 count —— 换判据属行为变更，先由 shadow 采够 OP-03 的账，再由维护者择期切。
+      differenceGate: "count",
+      // 地板与比率帽借自**本仓逆向台账**的实测标定（protocol.js 的 internal-ledger 常数，
+      // 账在本仓逆向台账 §S4·M-401；参照件侧阈值未关账，见同处的不贴 reference-calibrated 的理由）；
+      // 这里给的是**可配置入口**，DSH 自己的真页分布未标定前不许写死成结论。
+      differenceFloorBytes: DIFFERENCE_BYTE_GATE.floorBytes,
+      differenceRatioNumerator: DIFFERENCE_BYTE_GATE.ratioNumerator,
+      differenceRatioDenominator: DIFFERENCE_BYTE_GATE.ratioDenominator,
+      // 差量闸 · 差分化交付（消费端只回骨架+差分行）。默认关：先量，别先改。
+      deltaDelivery: false,
       cdpTimeoutMs: 1e4,
       navigationTimeoutMs: NAVIGATION_TIMEOUT_MS,
       browserProcessScope: "session",
@@ -4406,6 +5191,27 @@ var AgentBrowserHost = class extends EventEmitter {
     }
     if (!Number.isInteger(this.config.liveFrameWaitMs) || this.config.liveFrameWaitMs < 0 || this.config.liveFrameWaitMs > 5e3) {
       fail(ERROR_CODES.INVALID_ARGUMENT, "liveFrameWaitMs must be an integer in [0, 5000]");
+    }
+    if (!Number.isInteger(this.config.differenceLineBudget) || this.config.differenceLineBudget < 1 || this.config.differenceLineBudget > MAX_SNAPSHOT_NODES) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, `differenceLineBudget must be an integer in [1, ${MAX_SNAPSHOT_NODES}]`);
+    }
+    if (typeof this.config.snapshotReduction !== "boolean") {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "snapshotReduction must be a boolean");
+    }
+    if (typeof this.config.differenceLines !== "boolean") {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "differenceLines must be a boolean");
+    }
+    if (!DIFFERENCE_GATE_MODES.includes(this.config.differenceGate)) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, `differenceGate must be one of ${DIFFERENCE_GATE_MODES.join(", ")}`);
+    }
+    if (!Number.isInteger(this.config.differenceFloorBytes) || this.config.differenceFloorBytes < 1) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "differenceFloorBytes must be a positive integer");
+    }
+    if (!Number.isInteger(this.config.differenceRatioNumerator) || this.config.differenceRatioNumerator < 0 || !Number.isInteger(this.config.differenceRatioDenominator) || this.config.differenceRatioDenominator < 1 || this.config.differenceRatioNumerator > this.config.differenceRatioDenominator) {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "differenceRatio must be an integer fraction in [0, 1]");
+    }
+    if (typeof this.config.deltaDelivery !== "boolean") {
+      fail(ERROR_CODES.INVALID_ARGUMENT, "deltaDelivery must be a boolean");
     }
     if (!["block-sensitive", "same-origin", "allow"].includes(this.config.subresourcePolicy)) {
       fail(ERROR_CODES.INVALID_ARGUMENT, "subresourcePolicy is invalid");
@@ -5152,6 +5958,9 @@ var AgentBrowserHost = class extends EventEmitter {
         serviceWorkerGuardSessions: /* @__PURE__ */ new Set(),
         snapshot: void 0,
         snapshotCounter: 0,
+        // 差分行基线（上一拍的稳定身份 + 渲染行）。每次 invalidateSnapshot / 新会话都必须清空，
+        // 否则会拿旧页当基线（见 invalidateSnapshot 的注释）。
+        snapshotRender: void 0,
         inputQueue: new InputQueue(),
         clients: /* @__PURE__ */ new Set(),
         waiters: [],
@@ -5494,7 +6303,21 @@ var AgentBrowserHost = class extends EventEmitter {
     this.assertAgentControl(session, { observation: true });
     return captureSnapshot(browserCdp(session.browser), session, {
       signal: normalized.signal,
-      includeUrlDetails: normalized.options.includeUrlDetails === true
+      includeUrlDetails: normalized.options.includeUrlDetails === true,
+      // snapshotReduction:false ⇒ 一键回到 0.2.13 的线性清洗（降载是行为变更，必须留退路）。
+      reduce: this.config.snapshotReduction !== false,
+      snapshotDiff: {
+        ...Number.isInteger(this.config.differenceLineBudget) ? { lineBudget: this.config.differenceLineBudget } : {},
+        // differenceLines:false = 关掉差分行这件事本身（不是"忽略预算"，预算关了仍会交残片）。
+        disabled: this.config.differenceLines === false,
+        // 差量闸：判据来源可切。byte/shadow 才会带上字节账（count 路径逐字保持既有形状）。
+        gateMode: this.config.differenceGate,
+        floorBytes: this.config.differenceFloorBytes,
+        ratioNumerator: this.config.differenceRatioNumerator,
+        ratioDenominator: this.config.differenceRatioDenominator
+      },
+      // 差量闸：差分化交付总开关（默认 false ⇒ 只算账不兑现；byte 闸 + true 才少发 nodes）。
+      delta: { enabled: this.config.deltaDelivery === true }
     });
   }
   async click(agent, args, signal) {
@@ -5660,6 +6483,7 @@ var AgentBrowserHost = class extends EventEmitter {
   }
   invalidateSnapshot(session) {
     session.snapshot = void 0;
+    session.snapshotRender = void 0;
     session.revision += 1;
     session.fence += 1;
     session.status.revision = session.revision;
@@ -5733,8 +6557,8 @@ var AgentBrowserHost = class extends EventEmitter {
         //
         // 旧件按 method 一锅端 ⇒ 一次 load 事件会同时结掉两笔属于不同 navigation epoch 的等待，
         // 第二笔等于被别人的导航放行（f2p d05 的红断言原文）。
-        // 0.2.13 改为**逐个结清**：结算端按 epoch 精确匹配，语义对齐等待账本
-        // `trigger_target ∈ {target, other, unknown}` 三态——
+        // 0.2.13 改为**逐个结清**：结算端按 epoch 精确匹配，语义对齐 参照件 等待账本
+        // `trigger_target ∈ {target, other, unknown}` 三态（上游等待账本条目）——
         // 归属判不出来就是 unknown，**不把"没证据"写成"没问题"**。
         //
         // ⚑ 单等待场景必须逐字节不变（任务书反向护栏）：waiter.waiterFrame/waiterLoaderId
@@ -6092,7 +6916,8 @@ var AgentBrowserHost = class extends EventEmitter {
   /**
    * 结算等待：0.2.13 起**逐个结清**（R6 / f2p d05 转绿），不是同名一锅端。
    *
-   * 判据形状采用等待账本的三态归属——但采用**判据**不是字面：那套记的是"目标帧 / 别的帧 / 不知道"，
+   * 判据形状照抄 参照件 等待账本的三态归属（上游等待账本条目)` / L4669@36064
+   * `trigger_target`）——但抄的是**判据**不是字面：那套记的是"目标帧 / 别的帧 / 不知道"，
    * 这里记的是"这笔等待的目标导航 / 别的导航 / 不知道"。三态而非两态是本改动最要紧的一条：
    * **"不知道"是一等公民**，宁可写 unknown 也不把"没证据"写成"没问题"。
    *
@@ -6869,6 +7694,20 @@ var Config = Schema.object({
   // 0.2.13 · live 预览的新鲜度界与等待预算（见 src/service.js 同名项注释）。
   liveFrameMaxAgeMs: Schema.number().min(100).max(6e4).default(1e3),
   liveFrameWaitMs: Schema.number().min(0).max(5e3).default(250),
+  // 0.2.14 · Swift 清扫九道适配（src/sweep.js）。降载会**少发节点**，故留一键回退；
+  // 差分行预算是 DSH 侧工程值（Codex 的阈值在本盘证据里是未关账项，不是抄来的数）。
+  snapshotReduction: Schema.boolean().default(true),
+  differenceLineBudget: Schema.number().step(1).min(1).max(200).default(32),
+  differenceLines: Schema.boolean().default(true),
+  // 0.2.15 · 差量闸 差量闸的配置面（F-02 修复：round-2 五键此前**只在 service 层**，写进
+  // cordis.patch.yml 会被宿主 schema 丢弃 ⇒ 半接线，shadow 采账在现网根本拨不动）。
+  // 界照 protocol.js：模式表 = DIFFERENCE_GATE_MODES；地板/比率默认 = DIFFERENCE_BYTE_GATE。
+  // 默认必须停在 count/false —— 换判据属行为变更，先由 shadow 采够账、维护者择期再切。
+  differenceGate: Schema.union([...DIFFERENCE_GATE_MODES]).default("count"),
+  deltaDelivery: Schema.boolean().default(false),
+  differenceFloorBytes: Schema.number().step(1).min(1).default(DIFFERENCE_BYTE_GATE.floorBytes),
+  differenceRatioNumerator: Schema.number().step(1).min(0).default(DIFFERENCE_BYTE_GATE.ratioNumerator),
+  differenceRatioDenominator: Schema.number().step(1).min(1).default(DIFFERENCE_BYTE_GATE.ratioDenominator),
   helperAppPath: Schema.string(),
   runtimeRoot: Schema.string(),
   launchTimeoutMs: Schema.number().min(1e3).max(6e4).default(1e4),

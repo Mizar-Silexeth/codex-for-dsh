@@ -1,0 +1,250 @@
+{
+  "chromium": "Google Chrome for Testing",
+  "axNodesTotal": 130,
+  "roleCensus": {
+    "live/RootWebArea": 1,
+    "ignored/none": 4,
+    "live/button": 3,
+    "live/group": 27,
+    "live/list": 2,
+    "live/paragraph": 2,
+    "live/link": 1,
+    "live/textbox": 2,
+    "live/StaticText": 41,
+    "live/generic": 2,
+    "live/listitem": 2,
+    "live/InlineTextBox": 41,
+    "live/ListMarker": 2
+  },
+  "preSweep": {
+    "snapshotJsonBytes": 11737,
+    "nodesJsonBytes": 10693,
+    "observabilityBytes": 714,
+    "nodes": 81,
+    "chars": 242,
+    "cdpCalls": 167,
+    "geometryCalls": 83,
+    "truncated": false,
+    "reduction": {
+      "applied": false,
+      "reason": "disabled-by-config",
+      "eligibleBefore": 83,
+      "eligibleAfter": 83,
+      "markedEmptyDisabled": 0,
+      "removedEmptyDisabled": 0,
+      "rescuedEmptyDisabled": 0,
+      "replacedSingleItemGroups": 0,
+      "replacedRestarts": 0,
+      "flattenedRedundantHierarchy": 0,
+      "mergedTextSiblingRuns": 0,
+      "mergedTextMembers": 0,
+      "unmergedTextRuns": 0,
+      "runOrder": []
+    },
+    "truncation": {
+      "reason": null,
+      "limits": {
+        "candidates": 1000,
+        "nodes": 200,
+        "characters": 20000
+      },
+      "candidatesTotal": 83,
+      "considered": 83,
+      "preSweepTotal": 83,
+      "dropped": {
+        "hidden": 0,
+        "geometry": 2,
+        "candidateWindow": 0,
+        "nodeCap": 0,
+        "charCap": 0,
+        "prunedBySweep": 0
+      }
+    },
+    "difference": {
+      "available": false,
+      "reason": "no-base",
+      "lines": [],
+      "added": [],
+      "removed": [],
+      "addedCount": 0,
+      "removedCount": 0,
+      "updatedCount": 0,
+      "baseSnapshotId": null
+    },
+    "sample": [
+      "RootWebArea:Sweep Measure",
+      "group:",
+      "list:",
+      "paragraph:",
+      "paragraph:",
+      "link:一个链接",
+      "textbox:",
+      "textbox:<redacted>",
+      "group:",
+      "group:",
+      "group:",
+      "group:"
+    ]
+  },
+  "swept": {
+    "snapshotJsonBytes": 8524,
+    "nodesJsonBytes": 7389,
+    "observabilityBytes": 805,
+    "nodes": 53,
+    "chars": 242,
+    "cdpCalls": 111,
+    "geometryCalls": 53,
+    "truncated": false,
+    "reduction": {
+      "applied": true,
+      "reason": "swept",
+      "eligibleBefore": 83,
+      "eligibleAfter": 47,
+      "markedEmptyDisabled": 2,
+      "removedEmptyDisabled": 2,
+      "rescuedEmptyDisabled": 0,
+      "replacedSingleItemGroups": 27,
+      "replacedRestarts": 0,
+      "flattenedRedundantHierarchy": 1,
+      "mergedTextSiblingRuns": 2,
+      "mergedTextMembers": 8,
+      "unmergedTextRuns": 2,
+      "runOrder": [
+        "pruneEmptyDisabledElements",
+        "mergeSingleItemGroups",
+        "flattenRedundantHierarchy",
+        "mergeTextOnlySiblings"
+      ]
+    },
+    "truncation": {
+      "reason": null,
+      "limits": {
+        "candidates": 1000,
+        "nodes": 200,
+        "characters": 20000
+      },
+      "candidatesTotal": 47,
+      "considered": 47,
+      "preSweepTotal": 83,
+      "dropped": {
+        "hidden": 0,
+        "geometry": 0,
+        "candidateWindow": 0,
+        "nodeCap": 0,
+        "charCap": 0,
+        "prunedBySweep": 2
+      }
+    },
+    "difference": {
+      "available": false,
+      "reason": "no-base",
+      "lines": [],
+      "added": [],
+      "removed": [],
+      "addedCount": 0,
+      "removedCount": 0,
+      "updatedCount": 0,
+      "baseSnapshotId": null
+    },
+    "sample": [
+      "RootWebArea:Sweep Measure",
+      "button:唯一按钮",
+      "StaticText:唯一按钮",
+      "list:",
+      "listitem:",
+      "ListMarker:◦",
+      "StaticText:第一项",
+      "listitem:",
+      "ListMarker:◦",
+      "StaticText:第二项",
+      "paragraph:",
+      "StaticText:这段话被"
+    ]
+  },
+  "allSwitchesOff": {
+    "snapshotJsonBytes": 10998,
+    "nodesJsonBytes": 10693,
+    "observabilityKeysPresent": [],
+    "cdpCalls": 167
+  },
+  "difference": {
+    "firstShotAfterBaseline": {
+      "available": true,
+      "reason": "unchanged",
+      "lines": [],
+      "added": [],
+      "removed": [],
+      "addedCount": 0,
+      "removedCount": 0,
+      "updatedCount": 0,
+      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8"
+    },
+    "secondShotSamePage": {
+      "available": true,
+      "reason": "unchanged",
+      "lines": [],
+      "added": [],
+      "removed": [],
+      "addedCount": 0,
+      "removedCount": 0,
+      "updatedCount": 0,
+      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8"
+    },
+    "afterOneEdit": {
+      "available": true,
+      "reason": "changed",
+      "lines": [
+        "~ n2 button \"唯一按钮\" @42.66,37.5 53.33x19 -> button \"唯一按钮（改了）\" @69.32,37.5 106.64x19",
+        "+ n3 StaticText \"唯一按钮（改了）\" @69.32,37.5 106.64x15",
+        "- StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
+      ],
+      "added": [
+        "n3"
+      ],
+      "removed": [
+        "StaticText \"唯一按钮\" @42.66,37.5 53.33x15"
+      ],
+      "addedCount": 1,
+      "removedCount": 1,
+      "updatedCount": 1,
+      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8",
+      "budget": {
+        "limit": 32,
+        "used": 3
+      }
+    },
+    "reductionDisabled": {
+      "available": false,
+      "reason": "budget-exceeded",
+      "lines": [],
+      "added": [],
+      "removed": [],
+      "addedCount": 0,
+      "removedCount": 0,
+      "updatedCount": 51,
+      "baseSnapshotId": "64e846cd-f084-4169-a3e5-dc3d3511a4c8",
+      "budget": {
+        "limit": 32,
+        "used": 81
+      }
+    }
+  },
+  "perSnapshotBytes": {
+    "preSweepTotal": 11737,
+    "preSweepNodesOnly": 10693,
+    "sweptTotal": 8524,
+    "sweptNodesOnly": 7389,
+    "observabilityBlocks": 805,
+    "netChange": -3213,
+    "allOffTotal": 10998,
+    "allOffNodesOnly": 10693,
+    "allOffKeysPresent": [],
+    "allOffNodeDelta": 0
+  },
+  "savings": {
+    "nodes": 28,
+    "visibleCharacters": 0,
+    "cdpCalls": 56,
+    "geometryCalls": 30
+  }
+}

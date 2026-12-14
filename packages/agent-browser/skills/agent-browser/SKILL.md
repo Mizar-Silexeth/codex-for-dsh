@@ -41,6 +41,15 @@ The binding fields are one freshness boundary: a node id is valid only with the 
 - Check `agent_browser_status` → `capabilities.livePreview` first: `{available, reason, frameAgeMs}`. `reason` is one of `ok`, `no-session`, `no-frame`, `frame-too-old`, `generation-stale`. If it is not `ok`, either take a static screenshot instead or tell the user the live view is not streaming.
 - The Host starts the frame stream on demand, so a transient `no-frame` can succeed on a retry; a persistent one means the browser window is not producing frames.
 
+## Reading a snapshot's own cost (0.2.16)
+
+Every snapshot carries three read-only blocks. They describe the picture; they never change what is actionable.
+
+- `truncation.reason` says **which** ceiling was reached — `candidates` (too many elements to even try), `nodes` (200 emitted), `characters` (text budget), or `null` (nothing cut). `truncated` keeps its old meaning. When `truncated:true`, read `truncation.dropped` before deciding what to do: `candidateWindow`/`nodeCap` mean "scroll or target a region", `hidden`/`geometry` mean "the page was mid-render", `prunedBySweep` means "disabled empty leaves were removed".
+- `reduction.applied` is `false` when the sweep did not run (`disabled-by-config`, or an accessibility payload with no parent/child links — `unprojectable-tree`). `reduction.runOrder` lists the stages that actually ran, in the declared order.
+- `difference` is diff-against-the-previous-snapshot. `reason:'unchanged'` means the page produced the same visible tree — do not re-read it as new information. `reason:'budget-exceeded'` means the change was too large to summarize, so `lines` is intentionally empty and `nodes` is the whole truth. `reason:'no-base'` is a first snapshot.
+
+`nodes` remains the only authoritative handle set: node ids are positional per snapshot. `difference.added`/`difference.updated` are **this** snapshot's ids; `difference.removed` is a readable identity (role + name + geometry) of an element gone from the base snapshot — not a handle, and not valid in the current snapshot. Either way these are hints about *what* changed, never a substitute for taking a fresh snapshot before acting. Because ids are positional, a sibling reorder or a page scroll is `changed` (not `unchanged`) — that is deliberate: `unchanged` now guarantees same elements, same order, same geometry.
 ## Temporary screenshots
 
 - Use `agent_browser_screenshot` with the latest snapshot binding and `persist:false` for inspection-only evidence. `agent_browser_snapshot({includeScreenshot:true,persist:false})` is equivalent when one call is enough.

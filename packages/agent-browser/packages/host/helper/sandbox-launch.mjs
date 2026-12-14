@@ -740,7 +740,9 @@ async function terminateHelper(context, ready, graceMs, inspect = processInfo) {
   const deadline = Date.now() + graceMs
   while (Date.now() < deadline && (await pidAlive(ready.helperPid))) await sleep(25)
   if (await pidAlive(ready.helperPid)) {
-    const current = await verifiedProcess(ready.helperPid, [context.helperExecutablePath])
+    // Same authority as the SIGTERM decision above: an injected inspector must
+    // not be silently replaced by the ambient /bin/ps probe for the escalation.
+    const current = await verifiedProcess(ready.helperPid, [context.helperExecutablePath], inspect)
     if (!current) return false
     try {
       process.kill(ready.helperPid, 'SIGKILL')

@@ -694,10 +694,30 @@ gatedTest('F2P: each launch gets an independent runtime dir, launchId and token'
 //   identity unverifiable        -> fail closed -> CLEANUP_INCOMPLETE retained
 //   identity verifiably ours     -> ours -> terminate phase reaps it, cleaned
 
+// A ready record may only name processes the fixture actually started.
+//
+// The committed version wrote `chromiumPid: processGroupId: foreign.pid + 1`, a
+// pid the test NEVER created, and then handed cleanupLaunch an inspector that
+// testified "every pid except the helper's is our Chromium". Whether the run was
+// green then depended on whether the OS had already handed that number to some
+// unrelated live process group. Measured on this machine: `foreign.pid + 1` was
+// already allocated in 6/40 trials (15%) and was itself a live process group in
+// 3/40; on a 4-core CI runner the odds are worse. When it hit a live group
+// leader the run failed in ~30ms with helperStopped:true, chromiumStopped:false,
+// helperAlive:false, chromiumAlive:true - exactly the logged CI signature.
+// Beyond the flake, the same claim makes the test SIGTERM/SIGKILL a process
+// group that belongs to somebody else.
+//
+// So `foreign` stands for our helper and `chromium` is our OWN detached
+// (therefore group-leading) Chromium stand-in. `identityOf` answers the way a
+// working /bin/ps would: a pid belongs to us only while the child we started
+// still occupies it. Tests assert on child HANDLES rather than on pid numbers,
+// because a reaped pid can be recycled and would then read as alive again.
 async function foreignSleepRecord() {
   const module = await api()
   const context = await module.createLaunch(await baseOptions())
   const foreign = spawn('/bin/sleep', ['120'], { stdio: 'ignore' })
+  const chromium = spawn('/bin/sleep', ['120'], { stdio: 'ignore', detached: true })
   await sleep(120)
   const readyRecord = {
     protocolVersion: module.PROTOCOL_VERSION,
@@ -707,51 +727,80 @@ async function foreignSleepRecord() {
     socketPath: context.socketPath,
     chromiumPath: context.chromiumPath,
     helperPid: foreign.pid,
-    chromiumPid: foreign.pid + 1,
-    processGroupId: foreign.pid + 1,
+    chromiumPid: chromium.pid,
+    processGroupId: chromium.pid,
     readyAtMs: Date.now(),
   }
   await fs.writeFile(context.readyPath, `${JSON.stringify(readyRecord)}\n`, { mode: 0o600 })
   await fs.chmod(context.readyPath, 0o600)
-  return { module, context, ready: readyRecord, foreign }
+  return { module, context, ready: readyRecord, foreign, chromium }
 }
+
+const FOREIGN_COMMAND = '/usr/sbin/cfpdagent -x'
+
+// Identity as a working /bin/ps would report it for OUR processes: a pid our
+// child has already vacated is not ours any more, even if the number is alive.
+function identityOf(owneds) {
+  return async pid => {
+    for (const { child, command } of owneds) {
+      if (child.pid !== pid) continue
+      const gone = child.exitCode !== null || child.signalCode !== null
+      return { pgid: pid, command: gone ? FOREIGN_COMMAND : command }
+    }
+    return { pgid: pid, command: FOREIGN_COMMAND }
+  }
+}
+
+// True while the process WE started still runs. Unlike isAlive(pid) this cannot
+// be fooled by the OS recycling the number onto an unrelated live process.
+const unreaped = child => child.exitCode === null && child.signalCode === null
 
 async function cleanupOutcome(module, context, ready, opts) {
   try {
     await module.cleanupLaunch(context, ready, opts)
-    return { outcome: 'cleaned', dirExists: await pathExists(context.runtimeDir) }
+    return { outcome: 'cleaned', gates: null, dirExists: await pathExists(context.runtimeDir) }
   } catch (error) {
-    return { outcome: `${error.code}`, error, dirExists: await pathExists(context.runtimeDir) }
+    // The four booleans name WHICH gate decided; dropping them turned every
+    // CI failure into a timing-forensics exercise.
+    const gates = JSON.stringify(error.details ?? null)
+    return { outcome: `${error.code}`, gates, error, dirExists: await pathExists(context.runtimeDir) }
   }
 }
+
+// Assertion message that keeps the code readable and appends the deciding gates.
+const withGates = (message, gates) => (gates ? `${message} | gates=${gates}` : message)
 
 const isAlive = pid => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
 gatedTest('F2P: recycled foreign pid does not false-flag CLEANUP_INCOMPLETE and is not killed', async () => {
-  const { module, context, ready, foreign } = await foreignSleepRecord()
-  const inspect = async pid => ({ pgid: pid, command: '/usr/sbin/cfpdagent -x' })
-  const { outcome, dirExists } = await cleanupOutcome(module, context, ready, {
+  const { module, context, ready, foreign, chromium } = await foreignSleepRecord()
+  const inspect = async pid => ({ pgid: pid, command: FOREIGN_COMMAND })
+  const { outcome, gates, dirExists } = await cleanupOutcome(module, context, ready, {
     helperGraceMs: 50, chromiumGraceMs: 50, inspectProcess: inspect,
   })
-  assert.equal(outcome, 'cleaned', 'a foreign resident at a recycled pid must not be treated as our live helper/chromium')
+  assert.equal(outcome, 'cleaned', withGates('a foreign resident at a recycled pid must not be treated as our live helper/chromium', gates))
   assert.equal(dirExists, false, 'runtime directory must be removed when the resident is verifiably foreign')
-  assert.equal(isAlive(foreign.pid), true, 'cleanup must NOT signal the foreign process that merely shares the old pid')
+  assert.equal(unreaped(foreign), true, 'cleanup must NOT signal the foreign process that merely shares the old pid')
+  assert.equal(unreaped(chromium), true, 'cleanup must NOT signal a Chromium group it cannot identify as ours')
   foreign.kill('SIGKILL')
+  chromium.kill('SIGKILL')
 })
 
 gatedTest('F2P: unverifiable identity of a live resident fails closed (retains runtime data)', async () => {
-  const { module, context, ready, foreign } = await foreignSleepRecord()
+  const { module, context, ready, foreign, chromium } = await foreignSleepRecord()
   const inspect = async () => undefined
-  const { outcome, dirExists } = await cleanupOutcome(module, context, ready, {
+  const { outcome, gates, dirExists } = await cleanupOutcome(module, context, ready, {
     helperGraceMs: 50, chromiumGraceMs: 50, inspectProcess: inspect,
   })
-  assert.equal(outcome, 'CLEANUP_INCOMPLETE', 'a live resident whose identity cannot be established must be treated as ours (fail closed)')
+  assert.equal(outcome, 'CLEANUP_INCOMPLETE', withGates('a live resident whose identity cannot be established must be treated as ours (fail closed)', gates))
   assert.equal(dirExists, true, 'runtime directory must be retained when identity cannot be verified')
-  assert.equal(isAlive(foreign.pid), true, 'cleanup must NOT kill the unknown live process')
+  assert.equal(unreaped(foreign), true, 'cleanup must NOT kill the unknown live process')
+  assert.equal(unreaped(chromium), true, 'cleanup must NOT kill the unknown live Chromium group either')
   // Test-owned cleanup of the retained dir.
   foreign.kill('SIGKILL')
+  chromium.kill('SIGKILL')
   for (const f of [context.socketPath, context.readyPath, context.spawnPath, context.logPath, context.configPath, context.launcherExecutablePath, context.launcherPlistPath]) {
     await fs.unlink(f).catch(() => {})
   }
@@ -762,17 +811,22 @@ gatedTest('F2P: unverifiable identity of a live resident fails closed (retains r
 })
 
 gatedTest('F2P: verifiably-own helper pid is reaped by the terminate phase and cleaned', async () => {
-  const { module, context, ready, foreign } = await foreignSleepRecord()
-  const inspect = async pid => (pid === foreign.pid
-    ? { pgid: pid, command: context.helperExecutablePath }
-    : { pgid: pid, command: context.chromiumPath })
-  const { outcome, dirExists } = await cleanupOutcome(module, context, ready, {
+  const { module, context, ready, foreign, chromium } = await foreignSleepRecord()
+  // Identity is claimed only for the two processes this fixture started, so the
+  // verdict cannot depend on what the OS has allocated elsewhere.
+  const inspect = identityOf([
+    { child: foreign, command: context.helperExecutablePath },
+    { child: chromium, command: context.chromiumPath },
+  ])
+  const { outcome, gates, dirExists } = await cleanupOutcome(module, context, ready, {
     helperGraceMs: 500, chromiumGraceMs: 500, inspectProcess: inspect,
   })
-  assert.equal(outcome, 'cleaned', 'a resident verifiably matching our helper is terminated and then cleaned')
+  assert.equal(outcome, 'cleaned', withGates('a resident verifiably matching our helper is terminated and then cleaned', gates))
   assert.equal(dirExists, false)
-  assert.equal(isAlive(foreign.pid), false, 'our helper (by injected identity) must be reaped by cleanup')
+  assert.equal(unreaped(foreign), false, 'our helper (by injected identity) must be reaped by cleanup')
+  assert.equal(unreaped(chromium), false, 'our Chromium group (by injected identity) must be reaped by cleanup')
   foreign.kill('SIGKILL')
+  chromium.kill('SIGKILL')
 })
 
 // --- FIX-5 transient /bin/ps probe retry (measured CI root cause) -----------
@@ -840,6 +894,9 @@ gatedTest('F2P: transient ps failure during cleanup still reaps our chromium (no
   // the identity-declining path is driven by the RETRYING probe, not by a
   // first-call flake.
   const foreign = spawn('/bin/sleep', ['120'], { stdio: 'ignore' })
+  // Owned Chromium stand-in (detached => its own group leader), so the record
+  // names only processes this fixture created.
+  const chromium = spawn('/bin/sleep', ['120'], { stdio: 'ignore', detached: true })
   await sleep(120)
   const readyRecord = {
     protocolVersion: module.PROTOCOL_VERSION,
@@ -849,8 +906,8 @@ gatedTest('F2P: transient ps failure during cleanup still reaps our chromium (no
     socketPath: context.socketPath,
     chromiumPath: context.chromiumPath,
     helperPid: foreign.pid,
-    chromiumPid: foreign.pid + 1,
-    processGroupId: foreign.pid + 1,
+    chromiumPid: chromium.pid,
+    processGroupId: chromium.pid,
     readyAtMs: Date.now(),
   }
   await fs.writeFile(context.readyPath, `${JSON.stringify(readyRecord)}\n`, { mode: 0o600 })
@@ -884,6 +941,7 @@ gatedTest('F2P: transient ps failure during cleanup still reaps our chromium (no
   assert.equal(outcome, 'cleaned', 'transient probe failures must resolve via retry, not fall into CLEANUP_INCOMPLETE')
   assert.equal(await pathExists(context.runtimeDir), false)
   foreign.kill('SIGKILL')
+  chromium.kill('SIGKILL')
 })
 
 // --- FIX-5 real /bin/ps output parsing (the TRUE CI root cause) -------------
@@ -916,4 +974,162 @@ test('F2P: ps output with trailing spaces still parses the command', async () =>
   const info = await inspect(1234)
   assert.equal(info.pgid, 1234)
   assert.equal(info.command, '/bin/sleep 60')
+})
+
+// A pid above the macOS process-number ceiling can never be allocated, so a
+// lookup against it answers ESRCH on every machine. Used to make one side of the
+// cleanup record provably absent, which is what lets the fail-closed guarantee be
+// pinned per gate instead of only in aggregate.
+const ABSENT_PID = 2147483640
+
+// ONE-SIDED fail-closed, helper gate.
+//
+// Without this case a fail-open regression in residentIsOurs() stays green: when
+// BOTH stand-ins are resident, the Chromium gate fails closed on its own and the
+// aggregate outcome is CLEANUP_INCOMPLETE no matter what the helper gate does.
+// Making the Chromium side provably absent pins the helper gate by itself.
+//
+// The retained directory is the behaviour under test, so it is KEPT and its path
+// printed; this suite deletes nothing.
+gatedTest('F2P: unverifiable HELPER identity alone fails closed (Chromium side provably absent)', async t => {
+  const module = await api()
+  const context = await module.createLaunch(await baseOptions())
+  const foreign = spawn('/bin/sleep', ['120'], { stdio: 'ignore' })
+  await sleep(120)
+  const readyRecord = {
+    protocolVersion: module.PROTOCOL_VERSION,
+    launchId: context.launchId,
+    token: context.token,
+    hostPid: context.hostPid,
+    socketPath: context.socketPath,
+    chromiumPath: context.chromiumPath,
+    helperPid: foreign.pid,
+    chromiumPid: ABSENT_PID,
+    processGroupId: ABSENT_PID,
+    readyAtMs: Date.now(),
+  }
+  await fs.writeFile(context.readyPath, `${JSON.stringify(readyRecord)}\n`, { mode: 0o600 })
+  await fs.chmod(context.readyPath, 0o600)
+  const { outcome, gates, dirExists } = await cleanupOutcome(module, context, readyRecord, {
+    helperGraceMs: 50, chromiumGraceMs: 50, inspectProcess: async () => undefined,
+  })
+  assert.equal(outcome, 'CLEANUP_INCOMPLETE', withGates('an unverifiable live helper ALONE must hold the runtime directory', gates))
+  assert.equal(dirExists, true)
+  assert.equal(unreaped(foreign), true, 'cleanup must NOT kill a process it cannot identify')
+  foreign.kill('SIGKILL')
+  t.diagnostic(`retained runtime dir (kept on purpose; this suite deletes nothing): ${context.runtimeDir}`)
+})
+
+// ONE-SIDED fail-closed, Chromium gate: the helper answers verifiably foreign, so
+// only processGroupHasOurs() can decide the outcome.
+gatedTest('F2P: unverifiable CHROMIUM group identity alone fails closed (helper verifiably foreign)', async t => {
+  const module = await api()
+  const context = await module.createLaunch(await baseOptions())
+  const foreign = spawn('/bin/sleep', ['120'], { stdio: 'ignore' })
+  const chromium = spawn('/bin/sleep', ['120'], { stdio: 'ignore', detached: true })
+  await sleep(120)
+  const readyRecord = {
+    protocolVersion: module.PROTOCOL_VERSION,
+    launchId: context.launchId,
+    token: context.token,
+    hostPid: context.hostPid,
+    socketPath: context.socketPath,
+    chromiumPath: context.chromiumPath,
+    helperPid: foreign.pid,
+    chromiumPid: chromium.pid,
+    processGroupId: chromium.pid,
+    readyAtMs: Date.now(),
+  }
+  await fs.writeFile(context.readyPath, `${JSON.stringify(readyRecord)}\n`, { mode: 0o600 })
+  await fs.chmod(context.readyPath, 0o600)
+  const inspect = async pid => (pid === chromium.pid ? undefined : { pgid: pid, command: FOREIGN_COMMAND })
+  const { outcome, gates, dirExists } = await cleanupOutcome(module, context, readyRecord, {
+    helperGraceMs: 50, chromiumGraceMs: 50, inspectProcess: inspect,
+  })
+  assert.equal(outcome, 'CLEANUP_INCOMPLETE', withGates('an unverifiable live Chromium group ALONE must hold the directory', gates))
+  assert.equal(dirExists, true)
+  assert.equal(unreaped(chromium), true, 'cleanup must NOT kill the group whose identity is unknown')
+  assert.equal(unreaped(foreign), true, 'cleanup must NOT kill the verifiably foreign helper pid either')
+  foreign.kill('SIGKILL')
+  chromium.kill('SIGKILL')
+  t.diagnostic(`retained runtime dir (kept on purpose; this suite deletes nothing): ${context.runtimeDir}`)
+})
+
+// Anti-regression guard for the intermittent CI failure this file used to
+// produce ('F2P: verifiably-own helper pid is reaped by the terminate phase and
+// cleaned' failing with actual 'CLEANUP_INCOMPLETE' while other runs of the same
+// commit passed).
+//
+// Root cause: a cleanup record named `foreign.pid + 1` as BOTH chromiumPid and
+// processGroupId - a process number the fixture never created - while the
+// injected inspector testified that every pid except the helper's was our live
+// Chromium. `processGroupHasOurs()` then reported a stranger's live process
+// group as ours and cleanup failed closed. Measured here: the invented number was
+// already allocated in 6/40 (15%) and 12/120 (10%) trials and was itself a live
+// process group in 2/120, so the verdict was a function of machine load rather
+// than of the product. The same claim also lets the suite SIGTERM/SIGKILL a
+// process group belonging to another test or to the user.
+//
+// Structural on purpose: the behavioural version needs a busy machine to
+// reproduce, which is the very dependency being removed.
+test('P2P: process-identity fixtures never name a process number they did not create', async () => {
+  const source = await fs.readFile(new URL(import.meta.url), 'utf8')
+  const fabricated = [...source.matchAll(/^\s*(chromiumPid|processGroupId|helperPid):\s*[\w.]+\.pid\s*\+\s*\d+/gmu)]
+  assert.deepEqual(
+    fabricated.map(match => match[0].trim()),
+    [],
+    'a cleanup record may only contain pids the fixture spawned: an invented neighbour pid turns machine load into a test verdict',
+  )
+})
+
+// One identity authority per cleanup pass (F2P for the SIGKILL-escalation seam).
+//
+// cleanupLaunch() accepts an injected process inspector precisely so the branch
+// logic is deterministic everywhere, without depending on whether /bin/ps may
+// run. terminateHelper() honoured it for the SIGTERM decision and then re-queried
+// the AMBIENT /bin/ps probe for the SIGKILL decision, so one cleanup pass asked
+// "is this pid ours?" of two different authorities. This test pins the seam: the
+// escalation must consult the inspector the caller supplied.
+gatedTest('F2P: terminateHelper honours the injected inspector when escalating to SIGKILL', async () => {
+  const module = await api()
+  const context = await module.createLaunch(await baseOptions())
+  // Ignores SIGTERM, so the grace window always expires and the escalation runs.
+  const stubborn = spawn('/bin/sh', ['-c', "trap '' TERM; while :; do sleep 1; done"], { stdio: 'ignore' })
+  await sleep(200)
+  const readyRecord = {
+    protocolVersion: module.PROTOCOL_VERSION,
+    launchId: context.launchId,
+    token: context.token,
+    hostPid: context.hostPid,
+    socketPath: context.socketPath,
+    chromiumPath: context.chromiumPath,
+    helperPid: stubborn.pid,
+    // Above the macOS pid ceiling: provably absent, so only the helper side acts.
+    chromiumPid: 2147483640,
+    processGroupId: 2147483640,
+    readyAtMs: Date.now(),
+  }
+  await fs.writeFile(context.readyPath, `${JSON.stringify(readyRecord)}\n`, { mode: 0o600 })
+  await fs.chmod(context.readyPath, 0o600)
+  let inspectorCalls = 0
+  const inspect = async pid => {
+    inspectorCalls += 1
+    // First look: ours (authorises SIGTERM). Afterwards: the number has been
+    // recycled to an unrelated process, i.e. verifiably NOT ours.
+    if (inspectorCalls === 1) return { pgid: pid, command: context.helperExecutablePath }
+    return { pgid: pid, command: '/usr/sbin/cfpdagent -x' }
+  }
+  let outcome = 'cleaned'
+  try {
+    await module.cleanupLaunch(context, readyRecord, {
+      helperGraceMs: 120, chromiumGraceMs: 60, inspectProcess: inspect,
+    })
+  } catch (error) {
+    outcome = `${error.code}`
+  }
+  const stillRunning = stubborn.exitCode === null && stubborn.signalCode === null
+  try { stubborn.kill('SIGKILL') } catch {}
+  assert.ok(inspectorCalls >= 2, `the escalation must consult the caller's inspector, got ${inspectorCalls} call(s)`)
+  assert.equal(stillRunning, true, 'a pid the injected inspector has declared foreign must not be SIGKILLed by the escalation')
+  assert.equal(outcome, 'cleaned', 'cleanup proceeds once the pid is verifiably not ours')
 })
